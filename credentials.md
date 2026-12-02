@@ -31,6 +31,7 @@
 | 群晖 NAS Jellyfin 只读账号 | SMB `\\192.168.1.40\backup` | `media-ro` | `GLt5rBlRnqkCFjAV` | 2026-11-03 建。只对 `backup` 共享只读（ACL）。pve2 上存在 `/root/.nas-media-ro.cred`，用于挂载 `/mnt/nas-backup` |
 | 群晖 NAS 摄像头专用账号 | SMB `\\192.168.1.40\surveillance` | `xiaomi-cam` | `4teKG9AaDlicwcEZ` | 2026-11-03 建。只能读写 `surveillance` 共享，应用权限只开 SMB（DSM、File Station 等全部拒绝），不能改密码。填在米家 App 摄像头的 NAS 存储设置里 |
 | 路由器（iStoreOS） | http://192.168.1.1，SSH 22 | `root` | `8887387466` | 和 Dokploy 面板密码相同。2026-11-03 SSH 登录验证过 |
+| 小米路由器 AX6000（无线 AP） | http://192.168.1.243 | `admin`（网页管理密码） | `8887387466` | 型号 `RA72`，有线中继 AP 模式。2026-12-02 登录验证过 |
 
 ## 密钥和令牌（不是登录密码，一般不用手动处理）
 

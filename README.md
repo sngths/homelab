@@ -28,6 +28,7 @@
 | 192.168.1.54 | jellyfin（CT 204，pve2） | Jellyfin 影音服务器 :8096，见 [services/jellyfin.md](services/jellyfin.md) |
 | 192.168.1.117 | DESKTOP-0GE8DG9 | 家里的 Windows 台式机，装了 wsd，是远程操作家里网络的**备用**入口（主入口是 home-jump） |
 | 192.168.1.155 | One-KVM | 网络 KVM（onecloud 刷机），目前接在 pve3 上 |
+| 192.168.1.243 | 小米 AX6000（RA72） | 无线 AP（有线中继模式），接在软路由 `eth1`（2.5G），见 [hardware/README.md](hardware/README.md) |
 
 ## 目录
 
