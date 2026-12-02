@@ -20,6 +20,7 @@
 | VM 202 auto-win（Windows） | 192.168.1.52（远程桌面 / PVE 控制台） | `auto` | `6Xy55Wj0CWAa1` | 管理员，开机自动登录。Windows 未激活 |
 | VM 205 wechat-win（Win11 LTSC） | 192.168.1.55（远程桌面 / SSH / PVE 控制台） | `auto` | `6Xy55Wj0CWAa1` | 管理员，开机自动登录。2026-12-02 由 VM 900 LTSC 模板克隆，已装微信 4.2.1 |
 | VM 206 qq-win（Win11 LTSC） | 192.168.1.56（远程桌面 / SSH / PVE 控制台） | `auto` | `6Xy55Wj0CWAa1` | 管理员，开机自动登录。2026-12-02 由 VM 900 LTSC 模板克隆 |
+| VM 207 bambu-win（Win11 LTSC） | 192.168.1.57（远程桌面 / SSH / PVE 控制台） | `auto` | `6Xy55Wj0CWAa1` | 管理员，开机自动登录。2026-12-02 由 VM 900 克隆，已装 Bambu Studio v2.9.2.62 与网络插件 |
 | CT 204 jellyfin（系统） | 192.168.1.54（SSH / `pct enter 204`） | `root` | `xfS0933mpbe5` | 也可用 PVE 的密钥登录 |
 | Jellyfin 网页 | http://192.168.1.54:8096 | `tianxing` | `pbnlLDcxK7oMD2` | 管理员，2026-11-03 建 |
 | CT 203 home-jump（跳板） | 192.168.1.53 | `root`；wsd 跑在普通用户 `jump` 下 | `h5EOr87uMJMt` | root 也可用 PVE 的密钥登录；`jump` 用户有自己的 SSH 密钥 `jump@homelab`（`/home/jump/.ssh/id_ed25519`） |
