@@ -124,7 +124,21 @@ python3 scripts/aw.py ps "Get-Process"     # 虚拟机里执行管理命令
   打印机 A1 设备名 `3DP-039-506`，带 AMS lite（4 槽），在"设备"页可看摄像头、温度、打印进度。
   已选"不再提醒 Beta 版本更新"。
 - [x] 通过 Windows 更新升级到 25H2（2026-11-02）。方法：策略 `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate` 设 `TargetReleaseVersion=1`、`ProductVersion=Windows 11`、`TargetReleaseVersionInfo=25H2`，再以 SYSTEM 计划任务调用 `Microsoft.Update.Session` COM 扫描 → 下载 → 安装（直接通过 SSH 调用会报 E_ACCESSDENIED）
+- [x] 系统优化（2026-12-02）：编写通用优化脚本 [`scripts/win-optimize.ps1`](../scripts/win-optimize.ps1) 并在 VM 202 落地——禁止 Windows Update 自动重启、关闭 Edge 后台自启（9 个进程）/OneDrive/小组件/Copilot、停用 `DiagTrack`/`WSearch`/`SysMain`/`Spooler`、关闭 Toast 弹窗与窗口过渡动画、切换高性能电源、桌面添加「安全退出RDP(不黑屏).bat」（经 `aw-rdp-console` 计划任务切回本地 console）、将 Bambu Studio 目录加入 Defender 排除项。
 - [ ] Windows 激活（用户自己处理）
-- [ ] 外部控制工具接上 AI 视觉识别（截屏 → 找按钮 → 点击）
+- [ ] 将多机外部控制封装为统一 MCP（覆盖 `bambu` / `wechat` / `qq` 三台虚拟机 + 拓竹 A1 状态/摄像头）
 - [ ] 中文文字输入（微信等需要）：考虑剪贴板粘贴，或外部切换输入法后输入拼音
-- [ ] 以后再装：微信（扫码登录需要用户配合）
+
+## LTSC 2024 托管模板与微信 / QQ 虚拟机（2026-12-02，PVE2）
+
+为托管微信、QQ 等桌面软件并避免抢占 `auto-win` 桌面焦点，在更稳定的 **pve2** 上使用微软官方原版 **Windows 11 Enterprise LTSC 2024**（`zh-cn_windows_11_enterprise_ltsc_2024_x64_dvd_cff9cd2d.iso`，SHA256 `2CB21649…03F5AC` 校验通过）建立了标准托管模板，并克隆出两台独立虚拟机。
+
+| VMID / 名称 | 角色 | IP | 主机名 | 配置 | 状态 / 说明 |
+|---|---|---|---|---|---|
+| **900 / win11-ltsc-tpl** | PVE 基础模板 | 临时 `192.168.1.59` | `WIN11-LTSC-TPL` | 4 核 / 8G / 100G | 无人值守安装（`/root/unattend-ltsc`、`unattend-ltsc.iso`），内置 WebView2 `158.0.4370.45`、OpenSSH（含 `jump@homelab` 公钥）、`win-optimize.ps1` 优化，C 盘仅占 15.9G、开机内存占 ~2.2G |
+| **205 / wechat-win** | 微信托管机 | `192.168.1.55` | `DESKTOP-WECHAT01` | 4 核 / 8G / 100G | 完整克隆，开机自启，已加入 `daily-pbs`，已装官方微信 `4.2.1`（并加 Defender 排除），RDP 3389 / SSH / 外部 `vminput` 均已验证 |
+| **206 / qq-win** | QQ 托管机 | `192.168.1.56` | `DESKTOP-QQ01` | 4 核 / 8G / 100G | 完整克隆，开机自启，已加入 `daily-pbs`，RDP 3389 / SSH / 外部 `vminput` 均已验证（QQ 安装包需连 RDP 用浏览器在 `https://im.qq.com` 下载，腾讯新 CDN 防盗链 403） |
+
+- 硬件仿真与 `auto-win` 一致：`host,hidden=1`、SATA + Intel `e1000e`、OVMF + TPM 2.0、`balloon=0`、`vga: std`、`tablet: 1`。
+- **pve2** 已安装 `python3-pil`、`wimtools` 和 `/usr/local/bin/vminput`（与 pve3 相同），外部截屏和 QMP 键鼠已实测可用。
+- **克隆新托管机标准流程**：在 pve2 执行 `qm clone 900 <新VMID> --name <名称> --full 1` → 启动后 SSH 到 `auto@192.168.1.59` 更换 `MachineGuid`、改计算机名、用 `netsh` 改静态 IP 并重启即可（注意每次只启动一台未改 IP 的新克隆机，避免 `.59` 冲突）。

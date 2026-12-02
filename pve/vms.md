@@ -23,6 +23,9 @@
 | **202** | VM | pve3 | **auto-win** | 8 | 16G | 150G | **Windows 11 自动化操作机，开机自启**，见 [../services/auto-win.md](../services/auto-win.md) |
 | **203** | LXC | pve2 | **home-jump** | 1 | 512M | 4G | **跳板机（Debian 12），开机自启（order=1）**，见 [../services/home-jump.md](../services/home-jump.md) |
 | **204** | LXC | pve2 | **jellyfin** | 8 | 8G | 32G | **Jellyfin 影音服务器，开机自启，每日备份，780M 核显转码**，见 [../services/jellyfin.md](../services/jellyfin.md) |
+| **205** | VM | pve2 | **wechat-win** | 4 | 8G | 100G | **Win11 Enterprise LTSC 2024 微信托管机（192.168.1.55），开机自启，每日备份**，见 [../services/auto-win.md](../services/auto-win.md) |
+| **206** | VM | pve2 | **qq-win** | 4 | 8G | 100G | **Win11 Enterprise LTSC 2024 QQ 托管机（192.168.1.56），开机自启，每日备份**，见 [../services/auto-win.md](../services/auto-win.md) |
+| **900** | Template | pve2 | **win11-ltsc-tpl** | 4 | 8G | 100G | **Win11 Enterprise LTSC 2024 通用托管模板**（关机模板，随时克隆），见 [../services/auto-win.md](../services/auto-win.md) |
 | **201** | VM | pve3 | **pbs** | 2 | 4G | 32G + 2T（NAS） | **备份服务器，开机自启**，见 [../services/pbs.md](../services/pbs.md) |
 
 ## 各节点分配情况（配置值合计）

@@ -23,9 +23,11 @@
 | 192.168.1.40 | nas | 群晖 NAS，NFS 共享给 PVE 存备份 |
 | 192.168.1.50 | dokploy（VM 200） | Docker 部署平台，Dokploy 面板 :3000 |
 | 192.168.1.51 | pbs（VM 201） | Proxmox Backup Server，网页 :8007 |
-| 192.168.1.52 | auto-win（VM 202） | Windows 11 自动化操作机（微信、Bambu Studio 等） |
+| 192.168.1.52 | auto-win（VM 202，pve3） | Windows 11 托管操作机（拓竹 Bambu Studio） |
 | 192.168.1.53 | home-jump（CT 203，pve2） | 跳板机：wsd + ssh，Claude 从外面进家里网络的入口，见 [services/home-jump.md](services/home-jump.md) |
 | 192.168.1.54 | jellyfin（CT 204，pve2） | Jellyfin 影音服务器 :8096，见 [services/jellyfin.md](services/jellyfin.md) |
+| 192.168.1.55 | wechat-win（VM 205，pve2） | Windows 11 Enterprise LTSC 2024 微信托管机，见 [services/auto-win.md](services/auto-win.md) |
+| 192.168.1.56 | qq-win（VM 206，pve2） | Windows 11 Enterprise LTSC 2024 QQ 托管机，见 [services/auto-win.md](services/auto-win.md) |
 | 192.168.1.117 | DESKTOP-0GE8DG9 | 家里的 Windows 台式机，装了 wsd，是远程操作家里网络的**备用**入口（主入口是 home-jump） |
 | 192.168.1.155 | One-KVM | 网络 KVM（onecloud 刷机），目前接在 pve3 上 |
 | 192.168.1.243 | 小米 AX6000（RA72） | 无线 AP（有线中继模式），接在软路由 `eth1`（2.5G），见 [hardware/README.md](hardware/README.md) |
@@ -49,7 +51,7 @@
 
 - [ ] 修改密码：PVE root（三台相同）、One-KVM（仍是出厂默认密码）、dokploy VM 的 ubuntu 用户、PBS 的 root 和 debian 用户
 - [x] 部署 PBS，VM 200 每日增量备份（2026-11-01）
-- [x] auto-win（202）、home-jump（203）加进 `daily-pbs`（2026-11-02）；以后新的常用虚拟机也要加进去
+- [x] auto-win（202）、home-jump（203）、jellyfin（204）、wechat-win（205）、qq-win（206）均已加进 `daily-pbs`（2026-12-02 更新）；以后新的常用虚拟机也要加进去
 - [x] 清理旧虚拟机第一批（2026-11-02）：k8s 一组及配套、旧 jump、idea、llm-server、旧 Dokploy、mcp-server，共 15 台及其备份
 - [ ] 继续清理：剩下 7 台旧 Windows（100、101、115、116、119、120、124）和几台 Linux 桌面，等用户决定
 - [x] Jellyfin 重建为 CT 204（pve2，2026-11-03），旧 VM 109 已删；后续 MetaTube 刮削和清理见 services/jellyfin.md
