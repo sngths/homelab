@@ -107,10 +107,15 @@
 
 ## 路由器 — iStoreOS，192.168.1.1
 
-- iStoreOS 22.03.7（OpenWrt），x86_64。SSH 22 端口，`root` 登录（密码见 credentials.md）。
-- 外网：电信 PPPoE 拨号，**有公网 IPv4**（2026-11-07 为 `114.221.84.8`，重新拨号会变），另有公网 IPv6 前缀 /60。当天从外网 ping 并在 `pppoe-wan` 抓包确认，回包来自路由器本身。2026-11-08 在路由器临时开了 18080 测试网页，用户用**联通手机流量**打开成功，确认跨运营商可直接访问（测试页已关闭）。带宽约下行 200M、上行 50M。已装但没启用：WireGuard 内核模块、ZeroTier、DDNS 脚本（含 Cloudflare）、DDNSTO。
+- iStoreOS 22.03.7（OpenWrt），x86_64（Intel Celeron N4100 4 核、16G 内存、4×2.5G Intel `igc` 网卡、120G SSD）。SSH 22 端口，`root` 登录（密码见 credentials.md）。
+- 外网：电信 PPPoE 拨号，2026-11-07 实测曾有公网 IPv4（`114.221.84.8`）；**2026-11-23 及 2026-12-02 复查已变为 CGNAT**（`pppoe-wan` 分配 `100.72.90.41`，出口公网 IP `114.221.47.225`），另有公网 IPv6 前缀 `/60`。带宽约下行 200M、上行 50M。已装但没启用：WireGuard 内核模块、ZeroTier、DDNS 脚本（含 Cloudflare）、DDNSTO。
 - 跳板机没有路由器的 SSH 密钥，目前只能用密码登录。
 - 实测速度（2026-11-07，跳板机直连）：下载约 240 Mbps（腾讯 CDN，10 线程），上传约 57 Mbps（Cloudflare，4 线程）。
+- **2026-12-02 残留清理**（原配置备份 `/etc/config/{firewall,passwall_server,dhcp}.bak-20261202`）：
+  - 删除已卸载 Lucky 的防火墙 include `firewall.LUCKY_go` 及 `/var/etc/LUCKY.include`；禁用已关闭 UPnP 的 `firewall.miniupnpd` include（消除 `zone_wan_*` 重复的 `MINIUPNPD` 跳转规则）。
+  - 删除 `passwall_server` 里残留的无 TLS 7890 VLESS 节点条目（`0f857c2aaed54f01b4ce477a63c2b437`），防止误开总开关重新暴露。
+  - 清理 `/etc/config/dhcp` 中冲突/过期记录：删除重复的 `nas.tianxing.site → 192.168.1.118`（仅保留 `192.168.1.40`）、7 条已删旧集群域名（`k8s`/`harbor`/`gitlab`/`api`/`minio`/`homepage`/`rancher`）以及 `security.debian.org → mirrors.ustc.edu.cn` CNAME；公司内网 `address=/zczy.ai/172.20.21.146` 保留。
+  - 验证通过：直连上网、PassWall 1070/1071 代理、Home Assistant（:8123）、易有云（:8897）、`nas.tianxing.site` 与 `*.zczy.ai` 解析均正常。
 - **外网方向放行的端口**（2026-11-09 起只剩易有云 8897，另有系统默认的 DHCP 68）（IPv4 和 IPv6 都放行，wan 区默认 DROP，没有端口转发，UPnP 已关闭）：
   | 端口 | 来源 | 说明 |
   |---|---|---|
