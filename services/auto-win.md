@@ -135,10 +135,10 @@ python3 scripts/aw.py ps "Get-Process"     # 虚拟机里执行管理命令
 
 | VMID / 名称 | 角色 | IP | 主机名 | 配置 | 状态 / 说明 |
 |---|---|---|---|---|---|
-| **900 / win11-ltsc-tpl** | PVE 基础模板 | 临时 `192.168.1.59` | `WIN11-LTSC-TPL` | 4 核 / 8G / 100G | 无人值守安装（`/root/unattend-ltsc`、`unattend-ltsc.iso`），内置 WebView2 `158.0.4370.45`、OpenSSH（含 `jump@homelab` 公钥）、`win-optimize.ps1` 优化，C 盘仅占 15.9G、开机内存占 ~2.2G |
-| **205 / wechat-win** | 微信托管机 | `192.168.1.55` | `DESKTOP-WECHAT01` | 4 核 / 8G / 100G | 完整克隆，开机自启，已加入 `daily-pbs`，已装官方微信 `4.2.1`（并加 Defender 排除），RDP 3389 / SSH / 外部 `vminput` 均已验证 |
-| **206 / qq-win** | QQ 托管机 | `192.168.1.56` | `DESKTOP-QQ01` | 4 核 / 8G / 100G | 完整克隆，开机自启，已加入 `daily-pbs`，RDP 3389 / SSH / 外部 `vminput` 均已验证（QQ 安装包需连 RDP 用浏览器在 `https://im.qq.com` 下载，腾讯新 CDN 防盗链 403） |
-| **207 / bambu-win** | 新拓竹托管机 | `192.168.1.57` | `DESKTOP-BAMBU01` | 8 核 / 12G / 100G | 完整克隆，开机自启，已加入 `daily-pbs`，已装最新 **Bambu Studio v02.09.02.62**、完成向导（中国内地 + A1 + 网络插件 100%）、实测 3D 视图与在线模型库渲染正常；待用户短信登录 `sngths` 账号后即可替代旧 VM 202 |
+| **900 / win11-ltsc-tpl** | PVE 基础模板 | 临时 `192.168.1.59` | `WIN11-LTSC-TPL` | 4 核 / 4G / 100G | 无人值守安装（`/root/unattend-ltsc`、`unattend-ltsc.iso`），内置 WebView2 `158.0.4370.45`、OpenSSH（含 `jump@homelab` 公钥）、`win-optimize.ps1` 优化，C 盘仅占 15.9G、开机内存占 ~1.6G |
+| **205 / wechat-win** | 微信托管机 | `192.168.1.55` | `DESKTOP-WECHAT01` | 4 核 / 4G / 100G | 完整克隆，开机自启，已加入 `daily-pbs`，已装官方微信 `4.2.1`（并加 Defender 排除），RDP 3389 / SSH / 外部 `vminput` 均已验证 |
+| **206 / qq-win** | QQ 托管机 | `192.168.1.56` | `DESKTOP-QQ01` | 4 核 / 4G / 100G | 完整克隆，开机自启，已加入 `daily-pbs`，RDP 3389 / SSH / 外部 `vminput` 均已验证（QQ 安装包需连 RDP 用浏览器在 `https://im.qq.com` 下载，腾讯新 CDN 防盗链 403） |
+| **207 / bambu-win** | 新拓竹托管机 | `192.168.1.57` | `DESKTOP-BAMBU01` | 8 核 / 8G / 100G | 完整克隆，开机自启，已加入 `daily-pbs`，已装最新 **Bambu Studio v02.09.02.62**、完成向导（中国内地 + A1 + 网络插件 100%）、实测 3D 视图与在线模型库渲染正常；待用户短信登录 `sngths` 账号后即可替代旧 VM 202 |
 
 - 硬件仿真与 `auto-win` 一致：`host,hidden=1`、SATA + Intel `e1000e`、OVMF + TPM 2.0、`balloon=0`、`vga: std`、`tablet: 1`。
 - **pve2** 已安装 `python3-pil`、`wimtools` 和 `/usr/local/bin/vminput`（与 pve3 相同），外部截屏和 QMP 键鼠已实测可用。
