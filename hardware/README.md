@@ -151,6 +151,20 @@
 - 同步清理：群晖 NAS（`192.168.1.40`）上 2023 年遗留的旧版 Tailscale 套件（`1.44.0`，`userspace-networking` 模式，`100.88.155.41`）已于 2026-12-02 停止（`synopkg stop Tailscale`）。
 - 卸载/回滚：`/etc/init.d/tailscale stop && /etc/init.d/tailscale disable`，删除 `/etc/init.d/tailscale`、`/usr/sbin/tailscale*`、`/etc/tailscale`，还原 `/etc/config/firewall.bak-tailscale-20261202` 并重载防火墙。
 
+### WireGuard 与 IPv6 DDNS（2026-12-02 部署，供手机小火箭分流）
+
+- 装包：`wireguard-tools`（`1.0.20210424-3`）、`luci-proto-wireguard`（内核模块 `kmod-wireguard` 原已有）。
+- 接口与自启：`/etc/wireguard/wg0.conf` + `/etc/init.d/wg0`（`START=91`，已 `enable` 开机自启；不依赖重启 `netifd`），虚拟网卡 `wg0` IP `10.66.66.1/24`、MTU `1280`、监听 UDP `51866`。密钥存 `/etc/wireguard/{server.key,server.pub,phone.key,phone.pub,phone.psk}`（权限 `700`/`600`）。
+- 客户端节点：`Phone-Shadowrocket`（`10.66.66.2/32`，含 PresharedKey）；手机小火箭仅分流 `IP-CIDR,192.168.1.0/24,回家-WireGuard,no-resolve`，与翻墙节点共存。
+- 防火墙（备份 `/etc/config/firewall.bak-wg-20261202`）：
+  - `firewall.allow_wg_v6`：仅放行 `wan` 区域 **IPv6** UDP `51866` 入站（不放行 IPv4）；
+  - `firewall.wireguard`：绑定设备 `wg0`，仅放行 `wireguard ↔ lan` 转发；
+  - `firewall.wg_lan_snat`：对 `10.66.66.0/24` 进入 `lan` 做 `MASQUERADE`（家里设备看到源 IP 为 `192.168.1.1`，避免被 Windows/NAS 防火墙拦截）。
+- IPv6 DDNS（备份 `/etc/config/ddns.bak-20261202`）：
+  - 域名：**`wg.tianxing.site`**（Cloudflare AAAA 记录，灰云不代理，TTL `120`）；
+  - 服务：`ddns.wg_ipv6`（`cloudflare.com-v4`，`Bearer` API Token，已 `enable` 开机自启），每 5 分钟通过 `/etc/ddns/get_wan_ipv6.sh` 读取 `pppoe-wan` 当前非 deprecated 全局 IPv6，指定 `dns_server=223.5.5.5` 绕开本地 `dnsmasq` 的 `filter_aaaa=1`。日志 `/var/log/ddns/wg_ipv6.log`。
+- 卸载/回滚：`/etc/init.d/wg0 stop && /etc/init.d/wg0 disable && /etc/init.d/ddns stop && /etc/init.d/ddns disable`，删除 `/etc/init.d/wg0`、`/etc/wireguard`、`/etc/ddns`，还原 `/etc/config/{firewall.bak-wg-20261202,ddns.bak-20261202}`。
+
 ## 无线 AP — 小米路由器 AX6000（RA72），192.168.1.243
 
 - 型号：小米路由器 AX6000（`xiaomi.router.ra72`，MAC `d4:da:21:53:49:84`，固件 `1.0.122`），摆放在客厅一米多高的机柜顶面。

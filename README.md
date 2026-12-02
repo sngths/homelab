@@ -61,5 +61,5 @@
 - [x] 路由器配置优化（2026-12-02）：清理防火墙/PassWall 服务端/DNS 残留、停用空跑 Samba/NFS、4 台关键设备加 DHCP 静态绑定、调大 DNS 与日志缓冲、优化内核网络缓冲与 `eth0` Ring Buffer/RPS，见 [hardware/README.md](hardware/README.md)
 - [ ] 改路由器 root 密码（纯数字，且和 Dokploy 面板相同；路由器后台曾经通过隧道暴露在公网），顺手给 `home-jump` 配 SSH 公钥并限制 Dropbear 仅监听 `lan`
 - [ ] Cloudflare Zero Trust：确认谁能加入组织（WARP 私有网络路由 `192.168.0.0/16` → home 按用户要求保留）
-- [x] 异地组网（2026-12-02）：实测电信 CGNAT 为 NAT1（公司 NAT4 ↔ 家里直通延迟 ~4 ms），已在软路由部署 Tailscale `1.104.7`（`home-router`，`100.123.240.43`，子网路由 `192.168.1.0/24`）并停用 NAS 上旧版 Tailscale `1.44.0`，见 [hardware/README.md](hardware/README.md) 路由器一节
+- [x] 异地组网（2026-12-02）：实测电信 CGNAT 为 NAT1（公司 NAT4 ↔ 家里直通延迟 3~4 ms），已在软路由部署 Tailscale `1.104.7`（`home-router`，`100.123.240.43`，子网路由 `192.168.1.0/24`）并停用 NAS 旧版 Tailscale `1.44.0`；另已部署原生 WireGuard（IPv6 UDP `51866`）+ Cloudflare IPv6 DDNS（`wg.tianxing.site`）供手机小火箭分流直连，见 [hardware/README.md](hardware/README.md) 路由器一节
 - [ ] 不再需要时删除临时 SSH 密钥 `claude-pve-upgrade`（见 [runbooks/access.md](runbooks/access.md)）

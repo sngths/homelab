@@ -39,6 +39,8 @@
 |---|---|---|
 | SSH 密钥 `claude-pve-upgrade` | 私钥：Windows `C:\Users\tianxing\.ssh\pve_claude` | 免密 SSH 到 PVE 三台节点（root）、VM 200（ubuntu）、VM 201（debian） |
 | PBS API token `pve@pbs!pve` | PBS：`/root/pve-token.json`；PVE：`/etc/pve/priv/storage/pbs.pw` | PVE 往 PBS 写备份用 |
+| WireGuard 密钥（`wg0`） | 路由器：`/etc/wireguard/{server.key,server.pub,phone.key,phone.pub,phone.psk}` | 手机小火箭 IPv6 WireGuard 回家（UDP `51866`，`wg.tianxing.site`） |
+| Cloudflare DDNS API Token | 路由器：`/etc/config/ddns`（`ddns.wg_ipv6.password`，仅限 `tianxing.site` DNS Edit） | 自动更新 `wg.tianxing.site` 的 AAAA 记录 |
 
 ## 拓竹（Bambu Lab）账号
 
