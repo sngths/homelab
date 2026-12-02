@@ -4,7 +4,7 @@
 
 > 账号密码见 [credentials.md](credentials.md)（明文，**仓库必须保持私有**）。
 
-最后更新：2026-11-01
+最后更新：2026-12-02
 
 ## 网络
 
@@ -57,7 +57,8 @@
 - [ ] pve4 若再死机：查 pve3 上的 `/var/log/netconsole-remote.log`，考虑跑 memtest
 - [ ] pve4 硬盘空闲 57°C 左右，考虑加散热片
 - [x] Cloudflare 隧道清理（2026-11-16）：NAS 上 cloudflared 升级到 2026.11.0，隧道 `home` 的 10 条公网主机名和 DNS 全部删除，见 hardware/README.md
-- [ ] 改路由器 root 密码（纯数字，且和 Dokploy 面板相同；路由器后台曾经通过隧道暴露在公网）
+- [x] 路由器配置优化（2026-12-02）：清理防火墙/PassWall 服务端/DNS 残留、停用空跑 Samba/NFS、4 台关键设备加 DHCP 静态绑定、调大 DNS 与日志缓冲、优化内核网络缓冲与 `eth0` Ring Buffer/RPS，见 [hardware/README.md](hardware/README.md)
+- [ ] 改路由器 root 密码（纯数字，且和 Dokploy 面板相同；路由器后台曾经通过隧道暴露在公网），顺手给 `home-jump` 配 SSH 公钥并限制 Dropbear 仅监听 `lan`
 - [ ] Cloudflare Zero Trust：确认谁能加入组织（WARP 私有网络路由 `192.168.0.0/16` → home 按用户要求保留）
-- [ ] 异地组网（用户说后面再做；也可考虑直接用已有的 Cloudflare WARP 私有网络路由）：路由器上开 WireGuard，用 Cloudflare 做 DDNS，iPhone 用小火箭按规则把 `192.168.1.0/24` 走 WireGuard。备用方案是 Tailscale，见 [hardware/README.md](hardware/README.md) 路由器一节
+- [ ] 异地组网（注意 2026-11-23 起电信 IPv4 已变为 CGNAT `100.72.x.x`，若走 IPv4 WireGuard 需先联系电信恢复公网 IPv4；否则改走 IPv6、现有 Cloudflare WARP 或 Tailscale），见 [hardware/README.md](hardware/README.md) 路由器一节
 - [ ] 不再需要时删除临时 SSH 密钥 `claude-pve-upgrade`（见 [runbooks/access.md](runbooks/access.md)）
