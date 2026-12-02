@@ -108,7 +108,10 @@
 ## 路由器 — iStoreOS，192.168.1.1
 
 - iStoreOS 22.03.7（OpenWrt），x86_64（Intel Celeron N4100 4 核、16G 内存、4×2.5G Intel `igc` 网卡、120G SSD）。SSH 22 端口，`root` 登录（密码见 credentials.md）。
-- 外网：电信 PPPoE 拨号，2026-11-07 实测曾有公网 IPv4（`114.221.84.8`）；**2026-11-23 及 2026-12-02 复查已变为 CGNAT**（`pppoe-wan` 分配 `100.72.90.41`，出口公网 IP `114.221.47.225`），另有公网 IPv6 前缀 `/60`。带宽约下行 200M、上行 50M。已装但没启用：WireGuard 内核模块、ZeroTier、DDNS 脚本（含 Cloudflare）、DDNSTO。
+- **网络与外网接入**：
+  - 电信 PPPoE 拨号，2026-11-07 实测曾有公网 IPv4（`114.221.84.8`）；**2026-11-23 及 2026-12-02 复查已变为 CGNAT**（`pppoe-wan` 分配 `100.72.90.x`，出口公网 IP `114.221.47.207`），另有公网 IPv6 前缀 `/60`（`240e:3a6:607:1630::/60`）。
+  - 2026-12-02 实测家里 CGNAT + 软路由 `fullcone=1` 为 **NAT1（Full Cone 全锥形 NAT）**，公司（`DESKTOP-85IUMOO`，南京电信 NAT4）与家里 UDP 打洞实测 5/5 直通，延迟 3.5~4.9 ms。
+  - 带宽约下行 200M、上行 50M。已装但没启用：WireGuard 内核模块、ZeroTier、DDNS 脚本（含 Cloudflare）、DDNSTO。
 - 跳板机没有路由器的 SSH 密钥，目前只能用密码登录。
 - 实测速度（2026-11-07，跳板机直连）：下载约 240 Mbps（腾讯 CDN，10 线程），上传约 57 Mbps（Cloudflare，4 线程）。
 - **2026-12-02 残留清理、冗余服务关闭、DHCP 静态绑定与网络调优**（原配置备份 `/etc/config/{firewall,passwall_server,dhcp,samba4,nlbwmon,system}.bak-20261202`、`/etc/sysctl.conf.bak-20261202`、`/etc/rc.local.bak-20261202`）：
@@ -137,6 +140,16 @@
 - 改之前的配置备份在路由器 `/etc/config/passwall.bak-20261104`。
 - 节点来自 6 个机场订阅、共 30 个 vmess 节点；节点失效时在 PassWall 网页"Socks 配置"里换节点（备用：日本-优化2、日本-优化3）。
 - 已验证：经代理能访问 JavBus、FANZA、MGStage、GitHub；JavDB、AVBASE 对 curl 返回 Cloudflare 403。不走代理时出口仍是南京。
+
+### Tailscale 异地组网（2026-12-02 部署）
+
+- 安装方式：官方静态二进制 **Tailscale `1.104.7`**（`tailscale_1.104.7_amd64.tgz`，SHA256 `e56693ff…cd8d16c` 校验通过），二进制位于 `/usr/sbin/tailscale` 和 `/usr/sbin/tailscaled`，状态文件 `/etc/tailscale/tailscaled.state`。
+- 自启服务：`/etc/init.d/tailscale`（OpenWrt procd 守护，已 `enable` 开机自启；强制 `TS_DEBUG_FIREWALL_MODE=iptables`，监听内核 TUN `tailscale0` 及 UDP `41641`）。
+- 防火墙（备份 `/etc/config/firewall.bak-tailscale-20261202`）：新增 `tailscale` 区域绑定 `tailscale0`，仅放行 `tailscale ↔ lan` 转发，`wan` 区域未作修改、不暴露额外公网端口。
+- 启动参数：`tailscale up --hostname=home-router --advertise-routes=192.168.1.0/24 --accept-dns=false --accept-routes=false`（不接管软路由 DNS、不接收外部路由；默认开启子网 SNAT，家里设备看到的源地址为 `192.168.1.1`）。
+- 节点信息：账号 `tian4job@gmail.com`，节点名 `home-router`（`home-router.tailbd02c.ts.net`），Tailscale IPv4 `100.123.240.43`，`netcheck` 正常（UDP/IPv4/IPv6 均通，`MappingVariesByDestIP: false`）。
+- 同步清理：群晖 NAS（`192.168.1.40`）上 2023 年遗留的旧版 Tailscale 套件（`1.44.0`，`userspace-networking` 模式，`100.88.155.41`）已于 2026-12-02 停止（`synopkg stop Tailscale`）。
+- 卸载/回滚：`/etc/init.d/tailscale stop && /etc/init.d/tailscale disable`，删除 `/etc/init.d/tailscale`、`/usr/sbin/tailscale*`、`/etc/tailscale`，还原 `/etc/config/firewall.bak-tailscale-20261202` 并重载防火墙。
 
 ## 无线 AP — 小米路由器 AX6000（RA72），192.168.1.243
 
