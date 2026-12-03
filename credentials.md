@@ -21,6 +21,8 @@
 | VM 205 wechat-win（Win11 LTSC） | 192.168.1.55（远程桌面 / SSH / PVE 控制台） | `auto` | `6Xy55Wj0CWAa1` | 管理员，开机自动登录。2026-12-02 由 VM 900 LTSC 模板克隆，已装微信 4.2.1 |
 | VM 206 qq-win（Win11 LTSC） | 192.168.1.56（远程桌面 / SSH / PVE 控制台） | `auto` | `6Xy55Wj0CWAa1` | 管理员，开机自动登录。2026-12-02 由 VM 900 LTSC 模板克隆，已装 QQ 9.9.37 |
 | VM 207 bambu-win（Win11 LTSC） | 192.168.1.57（远程桌面 / SSH / PVE 控制台） | `auto` | `6Xy55Wj0CWAa1` | 管理员，开机自动登录。2026-12-02 由 VM 900 克隆，已装 Bambu Studio v2.9.2.62 与网络插件 |
+| CT 208 qbittorrent（系统） | 192.168.1.58（PVE 控制台 `pct enter 208`） | `root` | `I0Ute1pd41gxB0` | 2026-12-03 建，无特权 LXC（pve2） |
+| qBittorrent WebUI | http://192.168.1.58:8080 | `admin` | `Z9cS7oyaNDgmzf` | 2026-12-03 建，中文界面，下载落盘 NAS `backup/nas1/qb-downloads` |
 | CT 204 jellyfin（系统） | 192.168.1.54（SSH / `pct enter 204`） | `root` | `xfS0933mpbe5` | 也可用 PVE 的密钥登录 |
 | Jellyfin 网页 | http://192.168.1.54:8096 | `tianxing` | `pbnlLDcxK7oMD2` | 管理员，2026-11-03 建 |
 | CT 203 home-jump（跳板） | 192.168.1.53 | `root`；wsd 跑在普通用户 `jump` 下 | `h5EOr87uMJMt` | root 也可用 PVE 的密钥登录；`jump` 用户有自己的 SSH 密钥 `jump@homelab`（`/home/jump/.ssh/id_ed25519`） |
@@ -32,6 +34,7 @@
 | One-KVM | https://192.168.1.155 | `admin` | `admin` | 出厂默认密码，建议修改 |
 | 群晖 NAS（DSM 网页） | http://192.168.1.40:5000 | `tianxing` | `Tx123456` | 大写 T、小写 x。2026-11-01 登录验证过。SSH（22 端口）也能用这个账号登录，有 sudo |
 | 群晖 NAS Jellyfin 只读账号 | SMB `\\192.168.1.40\backup` | `media-ro` | `GLt5rBlRnqkCFjAV` | 2026-11-03 建。只对 `backup` 共享只读（ACL）。pve2 上存在 `/root/.nas-media-ro.cred`，用于挂载 `/mnt/nas-backup` |
+| 群晖 NAS qBittorrent 写入账号 | SMB `\\192.168.1.40\backup\nas1\qb-downloads` | `qb-rw` | `6MiAhYXRj7ZqZqR5` | 2026-12-03 建。对 `backup` 仅遍历只读，仅对 `nas1/qb-downloads` 读写（ACL）。pve2 上存在 `/root/.nas-qb-rw.cred`，用于挂载 `/mnt/nas-qb` |
 | 群晖 NAS 摄像头专用账号 | SMB `\\192.168.1.40\surveillance` | `xiaomi-cam` | `4teKG9AaDlicwcEZ` | 2026-11-03 建。只能读写 `surveillance` 共享，应用权限只开 SMB（DSM、File Station 等全部拒绝），不能改密码。填在米家 App 摄像头的 NAS 存储设置里 |
 | 路由器（iStoreOS） | http://192.168.1.1，SSH 22 | `root` | `8887387466` | 和 Dokploy 面板密码相同。2026-11-03 SSH 登录验证过 |
 | 小米路由器 AX6000（无线 AP） | http://192.168.1.243 | `admin`（网页管理密码） | `8887387466` | 型号 `RA72`，有线中继 AP 模式。2026-12-02 登录验证过 |

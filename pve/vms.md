@@ -25,6 +25,7 @@
 | **205** | VM | pve2 | **wechat-win** | 4 | 4G | 100G | **Win11 Enterprise LTSC 2024 微信托管机（192.168.1.55），开机自启，每日备份**，见 [../services/auto-win.md](../services/auto-win.md) |
 | **206** | VM | pve2 | **qq-win** | 4 | 4G | 100G | **Win11 Enterprise LTSC 2024 QQ 托管机（192.168.1.56），开机自启，每日备份**，见 [../services/auto-win.md](../services/auto-win.md) |
 | **207** | VM | pve2 | **bambu-win** | 8 | 8G | 100G | **Win11 Enterprise LTSC 2024 拓竹托管机（192.168.1.57），开机自启，每日备份**，见 [../services/auto-win.md](../services/auto-win.md) |
+| **208** | LXC | pve2 | **qbittorrent** | 2 | 2G | 8G | **qBittorrent 磁力/BT 下载机（192.168.1.58:8080，公网 IPv6 直连），开机自启，每日备份**，见 [../services/qbittorrent.md](../services/qbittorrent.md) |
 | **900** | Template | pve2 | **win11-ltsc-tpl** | 4 | 4G | 100G | **Win11 Enterprise LTSC 2024 通用托管模板**（关机模板，随时克隆），见 [../services/auto-win.md](../services/auto-win.md) |
 | **201** | VM | pve3 | **pbs** | 2 | 4G | 32G + 2T（NAS） | **备份服务器，开机自启**，见 [../services/pbs.md](../services/pbs.md) |
 
