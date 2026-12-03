@@ -142,4 +142,8 @@ python3 scripts/aw.py ps "Get-Process"     # 虚拟机里执行管理命令
 
 - 硬件仿真与 `auto-win` 一致：`host,hidden=1`、SATA + Intel `e1000e`、OVMF + TPM 2.0、`balloon=0`、`vga: std`、`tablet: 1`。
 - **pve2** 已安装 `python3-pil`、`wimtools` 和 `/usr/local/bin/vminput`（与 pve3 相同），外部截屏和 QMP 键鼠已实测可用。
+- **业务软件开机自启（2026-12-03 配置）**：通过 Windows 计划任务（`AtLogOn` + 10 秒延迟，`Interactive` 会话，不限运行时间）自动拉起：
+  - VM 207：`AutoStart-BambuStudio` → `C:\Program Files\Bambu Studio\bambu-studio.exe`
+  - VM 205：`AutoStart-WeChat` → `C:\Program Files\Tencent\Weixin\Weixin.exe`
+  - VM 206：待装完 QQ 后补加 `AutoStart-QQ` 及 Defender 排除项
 - **克隆新托管机标准流程**：在 pve2 执行 `qm clone 900 <新VMID> --name <名称> --full 1` → 启动后 SSH 到 `auto@192.168.1.59` 更换 `MachineGuid`、改计算机名、用 `netsh` 改静态 IP 并重启即可（注意每次只启动一台未改 IP 的新克隆机，避免 `.59` 冲突）。
