@@ -17,17 +17,18 @@
 ## 开机自启与 NAS 映射
 
 - `AutoMount-NAS-Z`（计划任务，`AtLogOn` Interactive）：执行 `C:\ProgramData\map-nas-z.ps1`，写入 `cmdkey` 并持久映射 `Z:` → `\\192.168.1.40\backup\nas1\qb-downloads`。
-- `AutoStart-Xunlei`（计划任务，`AtLogOn + 12s` Interactive）：执行 `C:\ProgramData\start-xunlei-max.ps1`，确保 `Z:` 盘就绪后拉起 `ThunderStart.exe` 并自动最大化为 1280×800 满屏（零常驻脚本）。
+- `AutoStart-Xunlei`（计划任务，`AtLogOn + 12s` Interactive）：执行 `C:\ProgramData\start-xunlei-max.ps1`，确保 `Z:` 盘就绪后拉起 `ThunderStart.exe`，启动完成后自动最小化隐藏回空白桌面（防止重启后 PVE 控制台直接露出任务列表）。
+- `xl-show` / `xl-hide`（按需计划任务）：执行 `C:\ProgramData\xl-win.ps1`，按需唤出满屏迅雷或一键最小化所有窗口恢复空白桌面。
 - `xl-clip`（按需计划任务）：将 `C:\ProgramData\xl-clip.txt` 写入交互桌面剪贴板供迅雷读取。
 
-## 网页批量投递面板（`xunlei-web`）
+## 网页批量投递面板（`xunlei-web`，隐私模式）
 
-- **访问地址**：**http://192.168.1.53:8088** （公司走 Tailscale、手机走小火箭 WireGuard、家里直连均可打开；不暴露公网）
+- **访问地址**：**http://192.168.1.53:8088** （全接口强制 HTTP Basic Auth，账号 `tianxing`，密码见 [../credentials.md](../credentials.md)，环境变量存于 home-jump `/etc/xunlei-web.env` `chmod 600`；不暴露公网）
 - **运行位置**：`home-jump`（CT 203），源码 [`scripts/xunlei-web.py`](../scripts/xunlei-web.py)，systemd 服务 `xunlei-web.service`（`jump` 用户，开机自启）。
-- **核心能力**：
-  1. **批量粘贴一键投递**：一次粘贴 1 条或几十条 `magnet:?` / `thunder://` / `ed2k://` / `http(s)://` 链接，自动清洗杂文字 → 写入 VM 209 剪贴板 → 自动呼出/识别迅雷新建任务 → 轮询像素检测磁力解析完毕并自动点击「立即下载」（迅雷默认智能勾选视频、过滤广告 `.url` 文件）。
-  2. **实时监控 + 网页直接点屏**：内置每 8 秒自动刷新的迅雷实时画面，点击图片任意位置即可远程发送 QMP 点击（遇到偶发广告/提示框直接在网页点 `×` 或按 `Esc`，无需开 RDP）。
-  3. **NAS 文件清单**：实时展示群晖 `/volume1/backup/nas1/qb-downloads/xunlei` 里的下载进度文件与大小；顶部提供一键跳转 qBittorrent 备胎（`http://192.168.1.58:8080`）和 Jellyfin（`http://192.168.1.54:8096`）。
+- **隐私与核心能力**：
+  1. **平时自动隐藏**：VM 209 迅雷默认最小化在后台下载，PVE 网页点开 209 控制台只看到纯空白桌面；网页打开后默认折叠画面和文件列表（绝不自动拉取截图和文件名）。
+  2. **批量粘贴一键投递**：投递时后台自动唤出迅雷最大化 → 粘贴解析 → 自动点击「立即下载」→ 3 秒后自动再次最小化藏回空白桌面。
+  3. **按需查看 + 网页直接点屏 + 60 秒自动隐藏**：点「展开并唤出迅雷画面」可随时查看实时速度并直接点击截图操作；点「隐藏迅雷并收起」、关闭网页标签页、或空闲超过 60 秒后，后台守护线程会自动将迅雷重新最小化。
 
 ## 实测结果（2026-12-03）
 

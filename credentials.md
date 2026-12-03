@@ -23,7 +23,8 @@
 | VM 207 bambu-win（Win11 LTSC） | 192.168.1.57（远程桌面 / SSH / PVE 控制台） | `auto` | `6Xy55Wj0CWAa1` | 管理员，开机自动登录。2026-12-02 由 VM 900 克隆，已装 Bambu Studio v2.9.2.62 与网络插件 |
 | CT 208 qbittorrent（系统） | 192.168.1.58（PVE 控制台 `pct enter 208`） | `root` | `I0Ute1pd41gxB0` | 2026-12-03 建，无特权 LXC（pve2） |
 | qBittorrent WebUI | http://192.168.1.58:8080 | `admin` | `Z9cS7oyaNDgmzf` | 2026-12-03 建，中文界面，下载落盘 NAS `backup/nas1/qb-downloads` |
-| VM 209 xunlei-win（Win11 LTSC） | 192.168.1.60（远程桌面 / SSH / PVE 控制台） | `auto` | `6Xy55Wj0CWAa1` | 管理员，开机自动登录。2026-12-03 由 VM 900 克隆，装官方 PC 迅雷，配套网页批量投递页 http://192.168.1.53:8088 |
+| VM 209 xunlei-win（Win11 LTSC） | 192.168.1.60（远程桌面 / SSH / PVE 控制台） | `auto` | `6Xy55Wj0CWAa1` | 管理员，开机自动登录。2026-12-03 由 VM 900 克隆，装官方 PC 迅雷，开机后自动最小化隐藏 |
+| 迅雷网页批量投递面板 | http://192.168.1.53:8088 | `tianxing` | `UXl2F30qjz6Me1` | 2026-12-03 加 HTTP Basic Auth（配置存于 home-jump `/etc/xunlei-web.env`），默认隐藏画面和文件列表 |
 | CT 204 jellyfin（系统） | 192.168.1.54（SSH / `pct enter 204`） | `root` | `xfS0933mpbe5` | 也可用 PVE 的密钥登录 |
 | Jellyfin 网页 | http://192.168.1.54:8096 | `tianxing` | `pbnlLDcxK7oMD2` | 管理员，2026-11-03 建 |
 | CT 203 home-jump（跳板） | 192.168.1.53 | `root`；wsd 跑在普通用户 `jump` 下 | `h5EOr87uMJMt` | root 也可用 PVE 的密钥登录；`jump` 用户有自己的 SSH 密钥 `jump@homelab`（`/home/jump/.ssh/id_ed25519`） |
