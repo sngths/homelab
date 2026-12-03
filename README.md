@@ -23,7 +23,6 @@
 | 192.168.1.40 | nas | 群晖 NAS，NFS 共享给 PVE 存备份 |
 | 192.168.1.50 | dokploy（VM 200） | Docker 部署平台，Dokploy 面板 :3000 |
 | 192.168.1.51 | pbs（VM 201） | Proxmox Backup Server，网页 :8007 |
-| 192.168.1.52 | auto-win（VM 202，pve3） | 旧 Windows 11 操作机（2026-12-03 已下线关机保留磁盘，由 VM 207 接管） |
 | 192.168.1.53 | home-jump（CT 203，pve2） | 跳板机：wsd + ssh，Claude 从外面进家里网络的入口，见 [services/home-jump.md](services/home-jump.md) |
 | 192.168.1.54 | jellyfin（CT 204，pve2） | Jellyfin 影音服务器 :8096，见 [services/jellyfin.md](services/jellyfin.md) |
 | 192.168.1.55 | wechat-win（VM 205，pve2） | Windows 11 Enterprise LTSC 2024 微信托管机，见 [services/auto-win.md](services/auto-win.md) |

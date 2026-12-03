@@ -6,7 +6,8 @@
   vminput.py <vmid> key ctrl-shift-ret     组合键（qcode 名，用 - 连接）
   vminput.py <vmid> move X Y               鼠标沿曲线移动到屏幕坐标 (X, Y)
   vminput.py <vmid> click X Y [left|right] [2]   移动后点击（可双击）
-  vminput.py <vmid> scroll N               滚轮，正数向下
+  vminput.py <vmid> drag X1 Y1 X2 Y2 [left|right] 沿曲线拖拽
+  vminput.py <vmid> scroll [X Y] N         滚轮，正数向下（可选先移动到 X Y）
   vminput.py <vmid> shot [x y w h] [zoom]  截屏为 /tmp/<vmid>.jpg（可裁剪、放大），输出 base64
   vminput.py <vmid> seq "click 1 2" "wait 1.5" "type abc" "key ret" "shot"
                                           一次执行多个动作（wait 秒数可带小数）
@@ -131,16 +132,33 @@ def run(q, vmid, op, rest, sw, sh):
         move(q, vmid, float(rest[0]), float(rest[1]), sw, sh)
         time.sleep(random.uniform(0.08, 0.2))
         click(q, rest[2] if len(rest) > 2 else 'left', int(rest[3]) if len(rest) > 3 else 1)
+    elif op == 'drag':
+        btn = rest[4] if len(rest) > 4 else 'left'
+        move(q, vmid, float(rest[0]), float(rest[1]), sw, sh)
+        time.sleep(random.uniform(0.08, 0.16))
+        q.events([{'type': 'btn', 'data': {'down': True, 'button': btn}}])
+        time.sleep(random.uniform(0.06, 0.12))
+        move(q, vmid, float(rest[2]), float(rest[3]), sw, sh)
+        time.sleep(random.uniform(0.06, 0.12))
+        q.events([{'type': 'btn', 'data': {'down': False, 'button': btn}}])
+        time.sleep(random.uniform(0.08, 0.15))
     elif op == 'wait':
         time.sleep(float(rest[0]))
     elif op == 'shot':
         shot(q, vmid, rest)
     elif op == 'scroll':
-        n = int(rest[0])
+        if len(rest) >= 3:
+            move(q, vmid, float(rest[0]), float(rest[1]), sw, sh)
+            time.sleep(random.uniform(0.08, 0.15))
+            n = int(rest[2])
+        else:
+            n = int(rest[0])
+        btn = 'wheel-down' if n > 0 else 'wheel-up'
         for _ in range(abs(n)):
-            q.events([{'type': 'btn', 'data': {'down': True, 'button': 'wheel-down' if n > 0 else 'wheel-up'}}])
-            q.events([{'type': 'btn', 'data': {'down': False, 'button': 'wheel-down' if n > 0 else 'wheel-up'}}])
-            time.sleep(random.uniform(0.05, 0.12))
+            q.events([{'type': 'btn', 'data': {'down': True, 'button': btn}}])
+            time.sleep(random.uniform(0.03, 0.05))
+            q.events([{'type': 'btn', 'data': {'down': False, 'button': btn}}])
+            time.sleep(random.uniform(0.06, 0.12))
     else:
         raise SystemExit(__doc__)
 

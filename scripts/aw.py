@@ -5,7 +5,6 @@
   bambu   pve2 / VM 207 / 192.168.1.57（拓竹托管机，默认）
   wechat  pve2 / VM 205 / 192.168.1.55（微信托管机）
   qq      pve2 / VM 206 / 192.168.1.56（QQ 托管机）
-  legacy  pve3 / VM 202 / 192.168.1.52（旧 auto-win，已下线关机）
 
 两种运行位置（自动判断）：
   - 在跳板机 home-jump 上：直接本地执行（推荐，任何装了 wsd 的电脑都能用）：
@@ -20,7 +19,7 @@
 键鼠和截屏都在虚拟机外部（QMP）完成，Windows 里没有自动化进程。
 
 用法：
-  aw.py [-t bambu|wechat|qq|legacy] shot [out.jpg|-] [--crop X Y W H [ZOOM]]
+  aw.py [-t bambu|wechat|qq] shot [out.jpg|-] [--crop X Y W H [ZOOM]]
                                                    截屏（默认 /tmp/aw.jpg；"-" 表示把 JPEG 的 base64 打到标准输出）
   aw.py [-t ...] do "click 640 272" "wait 1" "type abc" "key ret" ... [--shot out.jpg] [--wait N]
                                                    执行一串动作，结束后等 N 秒（默认 1.5）再截屏
@@ -31,7 +30,7 @@
   aw.py [-t ...] ps "PowerShell 命令"              在虚拟机里执行管理命令（auto 账号，经 OpenSSH）
 
 动作（do 里每一项）：
-  click X Y [left|right|middle] [次数]   move X Y   type ASCII文本   key ctrl-a   scroll N   wait 秒
+  click X Y [left|right|middle] [次数]   move X Y   drag X1 Y1 X2 Y2 [left|right]   type ASCII文本   key ctrl-a   scroll [X Y] N   wait 秒
 坐标按 1280x800 屏幕。
 """
 import base64, os, re, socket, subprocess, sys, shlex, shutil, tempfile, time
@@ -44,7 +43,6 @@ TARGETS = {
     'bambu':  ('192.168.1.2', '192.168.1.57', '207'),
     'wechat': ('192.168.1.2', '192.168.1.55', '205'),
     'qq':     ('192.168.1.2', '192.168.1.56', '206'),
-    'legacy': ('192.168.1.3', '192.168.1.52', '202'),
 }
 PVE, VM_IP, VMID = TARGETS.get(os.environ.get('AW_TARGET', 'bambu'), TARGETS['bambu'])
 XFER = os.path.expanduser('~/imgxfer')

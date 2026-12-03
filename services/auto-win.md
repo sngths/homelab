@@ -16,7 +16,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| VMID / 名称 | 202 / auto-win，在 pve3 上，**2026-12-03 已下线关机**（`onboot=0`，已移出 `daily-pbs`，磁盘暂留备用，业务由 pve2 VM 207 `bambu-win` 接管） |
+| VMID / 名称 | 202 / auto-win，原在 pve3 上，**2026-12-03 已彻底删除（`qm destroy 202 --purge`）**（PBS 历史备份暂留，业务已完全由 pve2 VM 207 `bambu-win` 接管） |
 | 系统 | Windows 11 专业版 **25H2**（build 26200.9711）简体中文，用 24H2 官方镜像安装后于 2026-11-02 通过 Windows 更新升级，**未激活**（用户自己处理） |
 | 配置 | 8 核 / 16G（关闭 balloon）/ 150G |
 | CPU | `host,hidden=1`（隐藏 KVM 特征） |
@@ -144,8 +144,9 @@ python3 scripts/aw.py ps "Get-Process"     # 虚拟机里执行管理命令
 
 - 硬件仿真与 `auto-win` 一致：`host,hidden=1`、SATA + Intel `e1000e`、OVMF + TPM 2.0、`balloon=0`、`vga: std`、`tablet: 1`。
 - **pve2** 已安装 `python3-pil`、`wimtools` 和 `/usr/local/bin/vminput`（与 pve3 相同），外部截屏和 QMP 键鼠已实测可用。
-- **业务软件开机自启（2026-12-03 配置）**：通过 Windows 计划任务（`AtLogOn` + 10 秒延迟，`Interactive` 会话，不限运行时间）自动拉起：
-  - VM 207：`AutoStart-BambuStudio` → `C:\Program Files\Bambu Studio\bambu-studio.exe`
+- **业务软件开机自启（2026-12-03 配置）**：通过 Windows 计划任务（`AtLogOn` + 10 秒延迟，`Interactive` 会话）自动拉起：
+  - VM 207：`AutoStart-BambuStudio` → [`scripts/start-bambu-max.ps1`](../scripts/start-bambu-max.ps1)（装在 `C:\ProgramData\start-bambu-max.ps1`）：启动前将 `BambuStudio.conf` 的 `window_mainframe` 末尾标志置为 `1`，拉起 `bambu-studio.exe` 后等主窗口出现调用一次 `ShowWindow(SW_MAXIMIZE)` 即退出（零常驻进程，确保每次启动稳定 1280×800 满屏最大化）
   - VM 205：`AutoStart-WeChat` → `C:\Program Files\Tencent\Weixin\Weixin.exe`
   - VM 206：`AutoStart-QQ` → `C:\Program Files\Tencent\QQNT\QQ.exe`（2026-12-03 已装官方 QQ 9.9.37 并加 Defender 排除）
+- **`vminput` 滚轮与拖拽升级（2026-12-03）**：修复了 [`scripts/vminput.py`](../scripts/vminput.py) 中 `scroll` 发送 `wheel-down`/`wheel-up` 时按下与抬起零间隔被 USB HID 轮询周期吞掉的问题（加入 30–50ms 间隔，实测 Bambu Studio 自定义耗材子菜单滚轮正常），同时支持 `scroll [X Y] N` 和 `drag X1 Y1 X2 Y2`，已同步至 pve2 与 pve3 的 `/usr/local/bin/vminput`。
 - **克隆新托管机标准流程**：在 pve2 执行 `qm clone 900 <新VMID> --name <名称> --full 1` → 启动后 SSH 到 `auto@192.168.1.59` 更换 `MachineGuid`、改计算机名、用 `netsh` 改静态 IP 并重启即可（注意每次只启动一台未改 IP 的新克隆机，避免 `.59` 冲突）。

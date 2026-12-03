@@ -14,7 +14,7 @@ description: 操作家里的自动化 Windows 托管虚拟机（默认 VM 207 ba
 - **默认 `bambu`（VM 207，`192.168.1.57`）**：已装 Bambu Studio `v02.09.02.62`，已登录拓竹账号 `sngths`，打印机 A1（`3DP-039-506`，带 AMS lite 4 槽）通过拓竹云连接。
 - **`wechat`（VM 205，`192.168.1.55`）**：微信托管机（微信 `4.2.1`）。
 - **`qq`（VM 206，`192.168.1.56`）**：QQ 托管机（QQ `9.9.37`）。
-- 账号均为 `auto`（密码见 `~/projects/homelab/credentials.md`）。原 pve3 上的 VM 202 已于 2026-12-03 下线关机。
+- 账号均为 `auto`（密码见 `~/projects/homelab/credentials.md`）。原 pve3 上的 VM 202 已于 2026-12-03 删除，VM 207 的 Bambu Studio 已配好开机自动最大化（1280x800 满屏）。
 
 ## 工具：`aw`（已在 PATH，任意目录可用）
 
@@ -28,7 +28,7 @@ aw put ./model.stl                               # 文件复制到虚拟机 C:\U
 aw ps "Get-Process bambu*"                       # 虚拟机里执行 PowerShell 管理命令
 ```
 
-动作：`click X Y [left|right] [次数]`、`move X Y`、`type 文本`、`key 组合键`（qcode，如 `ret` `esc` `ctrl-v` `alt-f4` `meta_l`）、`scroll N`（正数向下）、`wait 秒`。
+动作：`click X Y [left|right] [次数]`、`move X Y`、`drag X1 Y1 X2 Y2 [left|right]`、`type 文本`、`key 组合键`（qcode，如 `ret` `esc` `ctrl-v` `alt-f4` `meta_l`）、`scroll [X Y] N`（正数向下，可选先移动到 X Y）、`wait 秒`。
 
 ## 在其他电脑上用
 

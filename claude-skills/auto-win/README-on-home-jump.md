@@ -8,7 +8,7 @@
   - **默认 `bambu`（VM 207，`192.168.1.57`）**：装了 Bambu Studio `v02.09.02.62`，已登录拓竹账号 `sngths`，连着打印机 A1（`3DP-039-506`，AMS lite 4 槽，走拓竹云）。
   - **`wechat`（VM 205，`192.168.1.55`）**：微信托管机（微信 `4.2.1`）。
   - **`qq`（VM 206，`192.168.1.56`）**：QQ 托管机（QQ `9.9.37`）。
-- 原 pve3 上的 VM 202 (`auto-win`) 已于 2026-12-03 下线关机。
+- 原 pve3 上的 VM 202 (`auto-win`) 已于 2026-12-03 删除，VM 207 的 Bambu Studio 已配置每次启动自动最大化（1280x800 满屏）。
 - 操作方式：从虚拟机**外部**截屏、发送键盘鼠标（QEMU QMP），Windows 里没有自动化进程。
 - 工具 `aw` 装在跳板机 home-jump 上，任何装了 wsd 的电脑都能调用（用 `-t wechat` / `-t qq` 切换目标，默认 `bambu`）。
 
@@ -42,7 +42,7 @@ wsd exec home-jump -- 'aw put 你的机器名:相对用户目录的路径/model.
 wsd exec home-jump -- 'aw ps "Get-Process bambu*"'
 ```
 
-动作：`click X Y [left|right] [次数]`、`move X Y`、`type 文本`、`key 组合键`（如 `ret` `esc` `ctrl-v` `alt-f4`）、`scroll N`、`wait 秒`。
+动作：`click X Y [left|right] [次数]`、`move X Y`、`drag X1 Y1 X2 Y2 [left|right]`、`type 文本`、`key 组合键`（如 `ret` `esc` `ctrl-v` `alt-f4`）、`scroll [X Y] N`（正数向下，可选先移动到 X Y）、`wait 秒`。
 
 ## 工作循环
 
