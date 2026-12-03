@@ -137,7 +137,7 @@ python3 scripts/aw.py ps "Get-Process"     # 虚拟机里执行管理命令
 |---|---|---|---|---|---|
 | **900 / win11-ltsc-tpl** | PVE 基础模板 | 临时 `192.168.1.59` | `WIN11-LTSC-TPL` | 4 核 / 4G / 100G | 无人值守安装（`/root/unattend-ltsc`、`unattend-ltsc.iso`），内置 WebView2 `158.0.4370.45`、OpenSSH（含 `jump@homelab` 公钥）、`win-optimize.ps1` 优化，C 盘仅占 15.9G、开机内存占 ~1.6G |
 | **205 / wechat-win** | 微信托管机 | `192.168.1.55` | `DESKTOP-WECHAT01` | 4 核 / 4G / 100G | 完整克隆，开机自启，已加入 `daily-pbs`，已装官方微信 `4.2.1`（并加 Defender 排除），RDP 3389 / SSH / 外部 `vminput` 均已验证 |
-| **206 / qq-win** | QQ 托管机 | `192.168.1.56` | `DESKTOP-QQ01` | 4 核 / 4G / 100G | 完整克隆，开机自启，已加入 `daily-pbs`，RDP 3389 / SSH / 外部 `vminput` 均已验证（QQ 安装包需连 RDP 用浏览器在 `https://im.qq.com` 下载，腾讯新 CDN 防盗链 403） |
+| **206 / qq-win** | QQ 托管机 | `192.168.1.56` | `DESKTOP-QQ01` | 4 核 / 4G / 100G | 完整克隆，开机自启，已加入 `daily-pbs`，已装官方 **QQ `9.9.37`（NTQQ x64）**（并加 Defender 排除），RDP 3389 / SSH / 外部 `vminput` 均已验证 |
 | **207 / bambu-win** | 新拓竹托管机 | `192.168.1.57` | `DESKTOP-BAMBU01` | 8 核 / 8G / 100G | 完整克隆，开机自启，已加入 `daily-pbs`，已装最新 **Bambu Studio v02.09.02.62**、完成向导（中国内地 + A1 + 网络插件 100%）；2026-12-03 已登录 `sngths` 并实测连上 `3DP-039-506` 与 AMS lite，3D 视图、在线模型库与实时状态均正常 |
 
 - 硬件仿真与 `auto-win` 一致：`host,hidden=1`、SATA + Intel `e1000e`、OVMF + TPM 2.0、`balloon=0`、`vga: std`、`tablet: 1`。
@@ -145,5 +145,5 @@ python3 scripts/aw.py ps "Get-Process"     # 虚拟机里执行管理命令
 - **业务软件开机自启（2026-12-03 配置）**：通过 Windows 计划任务（`AtLogOn` + 10 秒延迟，`Interactive` 会话，不限运行时间）自动拉起：
   - VM 207：`AutoStart-BambuStudio` → `C:\Program Files\Bambu Studio\bambu-studio.exe`
   - VM 205：`AutoStart-WeChat` → `C:\Program Files\Tencent\Weixin\Weixin.exe`
-  - VM 206：待装完 QQ 后补加 `AutoStart-QQ` 及 Defender 排除项
+  - VM 206：`AutoStart-QQ` → `C:\Program Files\Tencent\QQNT\QQ.exe`（2026-12-03 已装官方 QQ 9.9.37 并加 Defender 排除）
 - **克隆新托管机标准流程**：在 pve2 执行 `qm clone 900 <新VMID> --name <名称> --full 1` → 启动后 SSH 到 `auto@192.168.1.59` 更换 `MachineGuid`、改计算机名、用 `netsh` 改静态 IP 并重启即可（注意每次只启动一台未改 IP 的新克隆机，避免 `.59` 冲突）。
