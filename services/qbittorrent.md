@@ -1,6 +1,6 @@
 # qBittorrent 磁力 / BT 下载机（CT 208）
 
-2026-12-03 新建。替代原来手动开 Windows 虚拟机跑迅雷的方式，实现**浏览器右键一键推送 / 网页批量粘贴磁力**，直接落盘到群晖 NAS `/volume1/backup/nas1/qb-downloads`，同时开启公网 IPv6 直连与每日自动更新公开 Tracker 列表。
+2026-12-03 新建。目前因冷门磁力资源由 [VM 209 迅雷下载机](xunlei.md) 接管，**CT 208 已停机备用**（`onboot=0`，已移出 `daily-pbs`，软路由 `firewall.allow_qb_v6` 已设为 `enabled=0`；需要作无版权屏蔽备胎时随时 `pct start 208` 即可启用）。
 
 ## 基本信息
 
