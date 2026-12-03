@@ -111,30 +111,75 @@ Write-Host "=== 7. 配置默认英文键盘（保留中文拼音） ==="
 Ensure-RegKey 'HKCU:\Control Panel\International\User Profile'
 Set-ItemProperty -Path 'HKCU:\Control Panel\International\User Profile' -Name 'InputMethodOverride' -Value '0409:00000409'
 
-Write-Host "=== 8. 创建一键「安全退出RDP(不黑屏).bat」及免提权任务 ==="
+Write-Host "=== 8. 配置 RDP 断开自动切回控制台（防黑屏）+ 桌面手动安全退出脚本 ==="
 $helperScript = 'C:\ProgramData\aw-rdp-to-console.ps1'
 @'
+param([switch]$Force)
+if (-not $Force) {
+    Start-Sleep -Seconds 2
+}
 $lines = query session 2>$null
 foreach ($l in $lines) {
-    if ($l -match 'rdp-tcp#\d+\s+\S+\s+(\d+)\s+Active') {
+    # 手动强制退出：把活跃的 rdp-tcp 会话切回 console
+    if ($Force -and $l -match 'rdp-tcp#\d+\s+\S+\s+(\d+)\s+') {
         tscon $Matches[1] /dest:console
+        exit 0
+    }
+    # RDP 断开事件触发：仅当存在已断开（无会话名）的 auto 会话时切回 console，绝不打断正在使用的 RDP
+    if ((-not $Force) -and $l -match '^\s+auto\s+(\d+)\s+(Disc|断开|已断开)') {
+        tscon $Matches[1] /dest:console
+        exit 0
     }
 }
 '@ | Set-Content -Path $helperScript -Encoding UTF8
 
-$act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$helperScript`""
-$pr  = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-Register-ScheduledTask -TaskName 'aw-rdp-console' -Action $act -Principal $pr -Force | Out-Null
+# 注册 SYSTEM 计划任务，绑定 TerminalServices-LocalSessionManager Event ID 24（RDP 断开事件）
+$taskXml = @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers>
+    <EventTrigger>
+      <Enabled>true</Enabled>
+      <Subscription>&lt;QueryList&gt;&lt;Query Id="0" Path="Microsoft-Windows-TerminalServices-LocalSessionManager/Operational"&gt;&lt;Select Path="Microsoft-Windows-TerminalServices-LocalSessionManager/Operational"&gt;*[System[Provider[@Name='Microsoft-Windows-TerminalServices-LocalSessionManager'] and EventID=24]]&lt;/Select&gt;&lt;/Query&gt;&lt;/QueryList&gt;</Subscription>
+    </EventTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>S-1-5-18</UserId>
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>false</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>true</Hidden>
+    <ExecutionTimeLimit>PT1M</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>powershell.exe</Command>
+      <Arguments>-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\ProgramData\aw-rdp-to-console.ps1"</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+"@
+$xmlPath = 'C:\Windows\Temp\aw-rdp-console.xml'
+$taskXml | Set-Content -Path $xmlPath -Encoding Unicode
+schtasks /create /tn 'aw-rdp-console' /xml $xmlPath /f | Out-Null
+Remove-Item $xmlPath -Force -ErrorAction SilentlyContinue
 
 $deskBat = Join-Path ([Environment]::GetFolderPath('Desktop')) '安全退出RDP(不黑屏).bat'
 @'
 @echo off
-schtasks /run /tn "aw-rdp-console" >nul 2>&1
-if errorlevel 1 (
-    for /f "skip=1 tokens=3" %%s in ('query user %USERNAME%') do tscon %%s /dest:console
-)
+powershell -NoProfile -WindowStyle Hidden -Command "Start-Process powershell -ArgumentList '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\ProgramData\aw-rdp-to-console.ps1 -Force' -Verb RunAs"
 '@ | Set-Content -Path $deskBat -Encoding ASCII
-Write-Host "Created RDP helper: $deskBat"
+Write-Host "Configured Event-24 auto-console task & desktop helper: $deskBat"
 
 if ($ExcludePaths.Count -gt 0) {
     Write-Host "=== 9. 配置 Defender 目录排除项 ==="
