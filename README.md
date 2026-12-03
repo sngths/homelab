@@ -29,6 +29,7 @@
 | 192.168.1.56 | qq-win（VM 206，pve2） | Windows 11 Enterprise LTSC 2024 QQ 托管机，见 [services/auto-win.md](services/auto-win.md) |
 | 192.168.1.57 | bambu-win（VM 207，pve2） | Windows 11 Enterprise LTSC 2024 拓竹托管机（Bambu Studio v2.9.2.62），见 [services/auto-win.md](services/auto-win.md) |
 | 192.168.1.58 | qbittorrent（CT 208，pve2） | qBittorrent 磁力/BT 下载机 :8080（公网 IPv6 直连 + 自动 Tracker，落盘 NAS `backup/nas1/qb-downloads`），见 [services/qbittorrent.md](services/qbittorrent.md) |
+| 192.168.1.60 | xunlei-win（VM 209，pve2） | Win11 Enterprise LTSC 2024 迅雷下载机（落盘 NAS `backup/nas1/qb-downloads/xunlei`，网页批量投递 http://192.168.1.53:8088），见 [services/xunlei.md](services/xunlei.md) |
 | 192.168.1.117 | DESKTOP-0GE8DG9 | 家里的 Windows 台式机，装了 wsd，是远程操作家里网络的**备用**入口（主入口是 home-jump） |
 | 192.168.1.155 | One-KVM | 网络 KVM（onecloud 刷机），目前接在 pve3 上 |
 | 192.168.1.243 | 小米 AX6000（RA72） | 无线 AP（有线中继模式），接在软路由 `eth1`（2.5G），见 [hardware/README.md](hardware/README.md) |
@@ -46,6 +47,7 @@
 | [services/auto-win.md](services/auto-win.md) | Windows 自动化操作机 |
 | [services/jellyfin.md](services/jellyfin.md) | Jellyfin 影音服务器 |
 | [services/qbittorrent.md](services/qbittorrent.md) | qBittorrent 磁力 / BT 下载机 |
+| [services/xunlei.md](services/xunlei.md) | 迅雷下载机（VM 209）与网页批量投递面板 |
 | [runbooks/](runbooks/) | 远程访问方式、故障处理手册 |
 | [scripts/](scripts/) | 可复用的脚本 |
 
@@ -53,7 +55,7 @@
 
 - [ ] 修改密码：PVE root（三台相同）、One-KVM（仍是出厂默认密码）、dokploy VM 的 ubuntu 用户、PBS 的 root 和 debian 用户
 - [x] 部署 PBS，VM 200 每日增量备份（2026-11-01）
-- [x] `daily-pbs` 每日增量备份清单：VM 200（dokploy）、CT 203（home-jump）、CT 204（jellyfin）、VM 205（wechat-win）、VM 206（qq-win）、VM 207（bambu-win）、CT 208（qbittorrent）；旧机 VM 202（auto-win）于 2026-12-03 彻底删除并移出每日备份
+- [x] `daily-pbs` 每日增量备份清单：VM 200（dokploy）、CT 203（home-jump）、CT 204（jellyfin）、VM 205（wechat-win）、VM 206（qq-win）、VM 207（bambu-win）、CT 208（qbittorrent）、VM 209（xunlei-win）；旧机 VM 202（auto-win）于 2026-12-03 彻底删除并移出每日备份
 - [x] 清理旧虚拟机第一批（2026-11-02）：k8s 一组及配套、旧 jump、idea、llm-server、旧 Dokploy、mcp-server，共 15 台及其备份
 - [ ] 继续清理：剩下 7 台旧 Windows（100、101、115、116、119、120、124）和几台 Linux 桌面，等用户决定
 - [x] Jellyfin 重建为 CT 204（pve2，2026-11-03），旧 VM 109 已删；后续 MetaTube 刮削和清理见 services/jellyfin.md
