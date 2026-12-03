@@ -135,10 +135,12 @@ python3 scripts/aw.py ps "Get-Process"     # 虚拟机里执行管理命令
 
 | VMID / 名称 | 角色 | IP | 主机名 | 配置 | 状态 / 说明 |
 |---|---|---|---|---|---|
-| **900 / win11-ltsc-tpl** | PVE 基础模板 | 临时 `192.168.1.59` | `WIN11-LTSC-TPL` | 4 核 / 4G / 100G | 无人值守安装（`/root/unattend-ltsc`、`unattend-ltsc.iso`），内置 WebView2 `158.0.4370.45`、OpenSSH（含 `jump@homelab` 公钥）、`win-optimize.ps1` 优化，C 盘仅占 15.9G、开机内存占 ~1.6G |
-| **205 / wechat-win** | 微信托管机 | `192.168.1.55` | `DESKTOP-WECHAT01` | 4 核 / 4G / 100G | 完整克隆，开机自启，已加入 `daily-pbs`，已装官方微信 `4.2.1`（并加 Defender 排除），RDP 3389 / SSH / 外部 `vminput` 均已验证 |
-| **206 / qq-win** | QQ 托管机 | `192.168.1.56` | `DESKTOP-QQ01` | 4 核 / 4G / 100G | 完整克隆，开机自启，已加入 `daily-pbs`，已装官方 **QQ `9.9.37`（NTQQ x64）**（并加 Defender 排除），RDP 3389 / SSH / 外部 `vminput` 均已验证 |
-| **207 / bambu-win** | 新拓竹托管机 | `192.168.1.57` | `DESKTOP-BAMBU01` | 8 核 / 8G / 100G | 完整克隆，开机自启，已加入 `daily-pbs`，已装最新 **Bambu Studio v02.09.02.62**、完成向导（中国内地 + A1 + 网络插件 100%）；2026-12-03 已登录 `sngths` 并实测连上 `3DP-039-506` 与 AMS lite，3D 视图、在线模型库与实时状态均正常 |
+| **900 / win11-ltsc-tpl** | PVE 基础模板 | 临时 `192.168.1.59` | `WIN11-LTSC-TPL` | 4 核 / 4G / 100G | 无人值守安装（`/root/unattend-ltsc`、`unattend-ltsc.iso`），内置 WebView2 `158.0.4370.45`、OpenSSH（含 `jump@homelab` 公钥）、`win-optimize.ps1` 优化；2026-12-03 已更新至最新累积安全补丁 **Build `26100.9974`**（2026-11）并锁定 Windows Update、WinSxS 清理后 C 盘 `22.9G` |
+| **205 / wechat-win** | 微信托管机 | `192.168.1.55` | `DESKTOP-WECHAT01` | 4 核 / 4G / 100G | 完整克隆，开机自启，已加入 `daily-pbs`，已装官方微信 `4.2.1`（并加 Defender 排除），系统 Build `26100.9974`（已锁定更新），C 盘 `23.4G`，RDP 3389 / SSH / 外部 `vminput` 均已验证 |
+| **206 / qq-win** | QQ 托管机 | `192.168.1.56` | `DESKTOP-QQ01` | 4 核 / 4G / 100G | 完整克隆，开机自启，已加入 `daily-pbs`，已装官方 **QQ `9.9.37`（NTQQ x64）**（并加 Defender 排除），系统 Build `26100.9974`（已锁定更新），C 盘 `23.1G`，RDP 3389 / SSH / 外部 `vminput` 均已验证 |
+| **207 / bambu-win** | 新拓竹托管机 | `192.168.1.57` | `DESKTOP-BAMBU01` | 8 核 / 8G / 100G | 完整克隆，开机自启，已加入 `daily-pbs`，已装最新 **Bambu Studio v02.09.02.62**、完成向导（中国内地 + A1 + 网络插件 100%），系统 Build `26100.9974`（已锁定更新），C 盘 `23.4G`；2026-12-03 已登录 `sngths` 并实测连上 `3DP-039-506` 与 AMS lite，3D 视图、在线模型库与实时状态均正常 |
+
+- **系统补丁与更新锁定（2026-12-03）**：四台 LTSC 2024（VM 205 / 206 / 207 / 模板 900）均已由原版基线 `26100.1742` 经检查点 `KB5129195`（`26100.9457`）升级至 2026-11 最新累积安全更新 **`KB5132061`（Build `26100.9974`）**，含 `.NET`（`KB5127690`）及 Defender 平台/病毒库更新，复查 0 剩余补丁后已通过新版 [`scripts/win-optimize.ps1`](../scripts/win-optimize.ps1) 彻底锁定 Windows Update（`NoAutoUpdate=1`、`ExcludeWUDriversInQualityUpdate=1`、`wuauserv=Disabled`），并清空 `SoftwareDistribution\Download` 缓存。以后每半年/一年如需手动补丁，临时执行 `Set-Service wuauserv -StartupType Manual` 并通过 SYSTEM 计划任务调用 `Microsoft.Update.Session` 安装，完成后重跑 `C:\ProgramData\win-optimize.ps1 -SkipStopProcesses` 即可重新锁定。
 
 - 硬件仿真与 `auto-win` 一致：`host,hidden=1`、SATA + Intel `e1000e`、OVMF + TPM 2.0、`balloon=0`、`vga: std`、`tablet: 1`。
 - **pve2** 已安装 `python3-pil`、`wimtools` 和 `/usr/local/bin/vminput`（与 pve3 相同），外部截屏和 QMP 键鼠已实测可用。

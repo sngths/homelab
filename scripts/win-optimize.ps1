@@ -3,7 +3,7 @@
     通用 Windows 11 托管机系统优化脚本（兼容 Win11 专业版 / Enterprise LTSC 2024）
 .DESCRIPTION
     面向 7x24 无人值守桌面托管（拓竹 Bambu Studio、微信、QQ 等）及外部 QMP 视觉自动化控制：
-    1. 禁止 Windows Update 自动下载与半夜自动重启
+    1. 彻底锁定 Windows Update（禁用自动检查/下载/重启并停用 wuauserv，需手动打补丁时临时开启）
     2. 清理 Edge 后台自启、OneDrive、小组件、Copilot 等无用常驻进程
     3. 停用遥测、搜索索引、SysMain、传统纸质打印后台服务
     4. 关闭 Toast 弹窗通知、窗口过渡动画与透明效果，切换高性能电源方案
@@ -24,12 +24,23 @@ function Ensure-RegKey([string]$Path) {
     }
 }
 
-Write-Host "=== 1. 禁止 Windows Update 自动重启 ==="
-$wuAu = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'
+Write-Host "=== 1. 彻底锁定 Windows Update（禁止自动检查/下载/重启） ==="
+$wuBase = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+$wuAu = "$wuBase\AU"
+Ensure-RegKey $wuBase
 Ensure-RegKey $wuAu
+Set-ItemProperty -Path $wuBase -Name 'ExcludeWUDriversInQualityUpdate' -Value 1 -Type DWord
+Set-ItemProperty -Path $wuAu -Name 'NoAutoUpdate' -Value 1 -Type DWord
 Set-ItemProperty -Path $wuAu -Name 'NoAutoRebootWithLoggedOnUsers' -Value 1 -Type DWord
-Set-ItemProperty -Path $wuAu -Name 'AUOptions' -Value 2 -Type DWord
-Set-ItemProperty -Path $wuAu -Name 'NoAutoUpdate' -Value 0 -Type DWord
+Remove-ItemProperty -Path $wuAu -Name 'AUOptions' -ErrorAction SilentlyContinue
+$wuSvc = Get-Service -Name 'wuauserv' -ErrorAction SilentlyContinue
+if ($wuSvc) {
+    if ($wuSvc.Status -eq 'Running') {
+        Stop-Service -Name 'wuauserv' -Force -ErrorAction SilentlyContinue
+    }
+    Set-Service -Name 'wuauserv' -StartupType Disabled -ErrorAction SilentlyContinue
+    Write-Host "Locked Windows Update (NoAutoUpdate=1, wuauserv=Disabled)"
+}
 
 Write-Host "=== 2. 电源高性能、不休眠、不锁屏、不关屏 ==="
 powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c 2>$null
