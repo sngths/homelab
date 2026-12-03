@@ -124,7 +124,7 @@ python3 scripts/aw.py ps "Get-Process"     # 虚拟机里执行管理命令
   打印机 A1 设备名 `3DP-039-506`，带 AMS lite（4 槽），在"设备"页可看摄像头、温度、打印进度。
   已选"不再提醒 Beta 版本更新"。
 - [x] 通过 Windows 更新升级到 25H2（2026-11-02）。方法：策略 `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate` 设 `TargetReleaseVersion=1`、`ProductVersion=Windows 11`、`TargetReleaseVersionInfo=25H2`，再以 SYSTEM 计划任务调用 `Microsoft.Update.Session` COM 扫描 → 下载 → 安装（直接通过 SSH 调用会报 E_ACCESSDENIED）
-- [x] 系统优化（2026-12-02）：编写通用优化脚本 [`scripts/win-optimize.ps1`](../scripts/win-optimize.ps1) 并在 VM 202 落地——禁止 Windows Update 自动重启、关闭 Edge 后台自启（9 个进程）/OneDrive/小组件/Copilot、停用 `DiagTrack`/`WSearch`/`SysMain`/`Spooler`、关闭 Toast 弹窗与窗口过渡动画、切换高性能电源、桌面添加「安全退出RDP(不黑屏).bat」（经 `aw-rdp-console` 计划任务切回本地 console）、将 Bambu Studio 目录加入 Defender 排除项。
+- [x] 系统优化（2026-12-02）：编写通用优化脚本 [`scripts/win-optimize.ps1`](../scripts/win-optimize.ps1) 并在 VM 202 落地——禁止 Windows Update 自动重启、关闭 Edge 后台自启（9 个进程）/OneDrive/小组件/Copilot、停用 `DiagTrack`/`WSearch`/`SysMain`/`Spooler`、关闭 Toast 弹窗与窗口过渡动画、切换高性能电源、配置 RDP 断开事件（Event ID 24）自动切回本地 `console`（经 `aw-rdp-console` 计划任务防黑屏）、将 Bambu Studio 目录加入 Defender 排除项。
 - [ ] Windows 激活（用户自己处理）
 - [ ] 将多机外部控制封装为统一 MCP（覆盖 `bambu` / `wechat` / `qq` 三台虚拟机 + 拓竹 A1 状态/摄像头）
 - [ ] 中文文字输入（微信等需要）：考虑剪贴板粘贴，或外部切换输入法后输入拼音

@@ -7,7 +7,7 @@
     2. 清理 Edge 后台自启、OneDrive、小组件、Copilot 等无用常驻进程
     3. 停用遥测、搜索索引、SysMain、传统纸质打印后台服务
     4. 关闭 Toast 弹窗通知、窗口过渡动画与透明效果，切换高性能电源方案
-    5. 放好一键「安全退出RDP(不黑屏).bat」（切回本地 console 会话防止外部截屏变黑）
+    5. 配置 RDP 断开事件（Event ID 24）自动切回本地 console 会话，防止外部截屏黑屏锁屏
     6. 可选为指定软件目录添加 Defender 扫描排除项，降低后台 CPU 占用
 #>
 param(
@@ -111,22 +111,14 @@ Write-Host "=== 7. 配置默认英文键盘（保留中文拼音） ==="
 Ensure-RegKey 'HKCU:\Control Panel\International\User Profile'
 Set-ItemProperty -Path 'HKCU:\Control Panel\International\User Profile' -Name 'InputMethodOverride' -Value '0409:00000409'
 
-Write-Host "=== 8. 配置 RDP 断开自动切回控制台（防黑屏）+ 桌面手动安全退出脚本 ==="
+Write-Host "=== 8. 配置 RDP 断开自动切回控制台（Event ID 24 防黑屏） ==="
 $helperScript = 'C:\ProgramData\aw-rdp-to-console.ps1'
 @'
-param([switch]$Force)
-if (-not $Force) {
-    Start-Sleep -Seconds 2
-}
+Start-Sleep -Seconds 2
 $lines = query session 2>$null
 foreach ($l in $lines) {
-    # 手动强制退出：把活跃的 rdp-tcp 会话切回 console
-    if ($Force -and $l -match 'rdp-tcp#\d+\s+\S+\s+(\d+)\s+') {
-        tscon $Matches[1] /dest:console
-        exit 0
-    }
     # RDP 断开事件触发：仅当存在已断开（无会话名）的 auto 会话时切回 console，绝不打断正在使用的 RDP
-    if ((-not $Force) -and $l -match '^\s+auto\s+(\d+)\s+(Disc|断开|已断开)') {
+    if ($l -match '^\s+auto\s+(\d+)\s+(Disc|断开|已断开)') {
         tscon $Matches[1] /dest:console
         exit 0
     }
@@ -173,13 +165,7 @@ $xmlPath = 'C:\Windows\Temp\aw-rdp-console.xml'
 $taskXml | Set-Content -Path $xmlPath -Encoding Unicode
 schtasks /create /tn 'aw-rdp-console' /xml $xmlPath /f | Out-Null
 Remove-Item $xmlPath -Force -ErrorAction SilentlyContinue
-
-$deskBat = Join-Path ([Environment]::GetFolderPath('Desktop')) '安全退出RDP(不黑屏).bat'
-@'
-@echo off
-powershell -NoProfile -WindowStyle Hidden -Command "Start-Process powershell -ArgumentList '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\ProgramData\aw-rdp-to-console.ps1 -Force' -Verb RunAs"
-'@ | Set-Content -Path $deskBat -Encoding ASCII
-Write-Host "Configured Event-24 auto-console task & desktop helper: $deskBat"
+Write-Host "Configured Event-24 auto-console task"
 
 if ($ExcludePaths.Count -gt 0) {
     Write-Host "=== 9. 配置 Defender 目录排除项 ==="
