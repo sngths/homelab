@@ -1,19 +1,20 @@
 ---
 name: auto-win
-description: 操作家里的自动化 Windows 虚拟机（VM 202，192.168.1.52，跑 Bambu Studio 连拓竹 A1 打印机）。用户要求点 Windows 界面、用 Bambu Studio 切片/打印、看打印机状态，或者"用那台自动化机器"时使用。通过截屏看图 + 外部键鼠操作。
+description: 操作家里的自动化 Windows 托管虚拟机（默认 VM 207 bambu-win，192.168.1.57，跑 Bambu Studio 连拓竹 A1 打印机；支持 -t wechat/-t qq 操作微信和 QQ 托管机）。用户要求点 Windows 界面、用 Bambu Studio 切片/打印、看打印机状态，或者"用那台自动化机器"时使用。通过截屏看图 + 外部键鼠操作。
 ---
 
-# 自动化 Windows 机（VM 202）使用说明
+# 自动化 Windows 托管机（默认 VM 207）使用说明
 
 **始终用中文和用户交流**，包括工具调用之间的短句说明。
 
 详细背景见 `~/projects/homelab/services/auto-win.md`（必要时再读）。
 
-## 这台机器
+## 托管机清单（均在 pve2，Win11 Enterprise LTSC 2024 Build 26100.9974，1280x800，默认英文键盘）
 
-- pve3 上的 VM 202，Windows 11 25H2，账号 auto（密码见 `~/projects/homelab/credentials.md`）。
-- 已装 Bambu Studio 02.08，已登录拓竹账号 sngths，打印机 A1（`3DP-039-506`，带 AMS lite 4 槽）通过拓竹云连接。
-- 屏幕 1280x800。默认输入法是英文键盘。
+- **默认 `bambu`（VM 207，`192.168.1.57`）**：已装 Bambu Studio `v02.09.02.62`，已登录拓竹账号 `sngths`，打印机 A1（`3DP-039-506`，带 AMS lite 4 槽）通过拓竹云连接。
+- **`wechat`（VM 205，`192.168.1.55`）**：微信托管机（微信 `4.2.1`）。
+- **`qq`（VM 206，`192.168.1.56`）**：QQ 托管机（QQ `9.9.37`）。
+- 账号均为 `auto`（密码见 `~/projects/homelab/credentials.md`）。原 pve3 上的 VM 202 已于 2026-12-03 下线关机。
 
 ## 工具：`aw`（已在 PATH，任意目录可用）
 
@@ -58,6 +59,6 @@ aw ps "Get-Process bambu*"                       # 虚拟机里执行 PowerShell
 
 ## 链路（出问题时排查用）
 
-本机 → `wsd exec` 到跳板机 `home-jump`（CT 203，pve2，192.168.1.53）→ ssh 到 pve3（192.168.1.3，`vminput` 走 QMP 发键鼠、截屏）或 VM 202（OpenSSH）。
+本机 → `wsd exec` 到跳板机 `home-jump`（CT 203，pve2，192.168.1.53）→ ssh 到 pve2（192.168.1.2，`vminput` 走 QMP 发键鼠、截屏）或对应 Windows VM（192.168.1.55 / 56 / 57，OpenSSH）。
 跳板机不通时 `AW_VIA=win aw ...` 改走备用的 Windows 台式机 `DESKTOP-0GE8DG9`（192.168.1.117）。
-工具源码：`~/projects/homelab/scripts/aw.py`、`scripts/vminput.py`（pve3 上是 `/usr/local/bin/vminput`）。
+工具源码：`~/projects/homelab/scripts/aw.py`、`scripts/vminput.py`（pve2 / pve3 上均装在 `/usr/local/bin/vminput`）。

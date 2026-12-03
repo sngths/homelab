@@ -1,21 +1,27 @@
-# 自动化 Windows 机（VM 202）使用说明 —— 给任何机器上的 Claude 会话看
+# 自动化 Windows 托管机（默认 VM 207 bambu-win）使用说明 —— 给任何机器上的 Claude 会话看
 
 **始终用中文和用户交流**，包括工具调用之间的短句说明。
 
 ## 这是什么
 
-- 家里 pve3 上的 VM 202，Windows 11，屏幕 1280x800，默认英文键盘。
-- 装了 Bambu Studio，已登录拓竹账号 sngths，连着打印机 A1（`3DP-039-506`，AMS lite 4 槽，走拓竹云）。
+- 家里 pve2 上的三台 Win11 Enterprise LTSC 2024 托管机（均 1280x800、默认英文键盘）：
+  - **默认 `bambu`（VM 207，`192.168.1.57`）**：装了 Bambu Studio `v02.09.02.62`，已登录拓竹账号 `sngths`，连着打印机 A1（`3DP-039-506`，AMS lite 4 槽，走拓竹云）。
+  - **`wechat`（VM 205，`192.168.1.55`）**：微信托管机（微信 `4.2.1`）。
+  - **`qq`（VM 206，`192.168.1.56`）**：QQ 托管机（QQ `9.9.37`）。
+- 原 pve3 上的 VM 202 (`auto-win`) 已于 2026-12-03 下线关机。
 - 操作方式：从虚拟机**外部**截屏、发送键盘鼠标（QEMU QMP），Windows 里没有自动化进程。
-- 工具 `aw` 装在跳板机 home-jump 上，任何装了 wsd 的电脑都能调用。
+- 工具 `aw` 装在跳板机 home-jump 上，任何装了 wsd 的电脑都能调用（用 `-t wechat` / `-t qq` 切换目标，默认 `bambu`）。
 
 ## 用法（在你的电脑上执行，整条 aw 命令放在单引号里）
 
 ```bash
 export no_proxy="$no_proxy,msg-gw.zczy.ai"   # 本机设了 HTTP 代理时需要
 
-# 截屏取回（一条命令），然后用 Read 看图
+# 截屏取回（默认拓竹机 VM 207），然后用 Read 看图
 wsd exec home-jump -- 'aw shot -' | base64 -d > /tmp/aw.jpg
+# 指定微信机 / QQ 机截屏
+wsd exec home-jump -- 'aw -t wechat shot -' | base64 -d > /tmp/wechat.jpg
+wsd exec home-jump -- 'aw -t qq shot -' | base64 -d > /tmp/qq.jpg
 # 裁剪放大看小字：X Y W H 倍数
 wsd exec home-jump -- 'aw shot - --crop 860 80 380 330 2' | base64 -d > /tmp/z.jpg
 
@@ -58,5 +64,5 @@ wsd exec home-jump -- 'aw ps "Get-Process bambu*"'
 
 ## 出问题时
 
-链路：你的电脑 → wsd → home-jump（pve2 上的 CT 203，192.168.1.53）→ ssh pve3（`vminput` 发键鼠、截屏）/ ssh VM 202。
+链路：你的电脑 → wsd → home-jump（pve2 上的 CT 203，192.168.1.53）→ ssh pve2（`vminput` 发键鼠、截屏）/ ssh 对应 Windows VM（192.168.1.55 / 56 / 57）。
 详细文档在 GitHub 私有仓库 sngths/homelab 的 `services/auto-win.md`、`services/home-jump.md`。

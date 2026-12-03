@@ -16,7 +16,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| VMID / 名称 | 202 / auto-win，在 pve3 上，开机自启 |
+| VMID / 名称 | 202 / auto-win，在 pve3 上，**2026-12-03 已下线关机**（`onboot=0`，已移出 `daily-pbs`，磁盘暂留备用，业务由 pve2 VM 207 `bambu-win` 接管） |
 | 系统 | Windows 11 专业版 **25H2**（build 26200.9711）简体中文，用 24H2 官方镜像安装后于 2026-11-02 通过 Windows 更新升级，**未激活**（用户自己处理） |
 | 配置 | 8 核 / 16G（关闭 balloon）/ 150G |
 | CPU | `host,hidden=1`（隐藏 KVM 特征） |
@@ -86,7 +86,7 @@ vminput 202 scroll 3                    # 滚轮
 
 ## 本机一体化工具 aw（推荐）
 
-**任何电脑都能用（2026-11-02）**：`aw` 也装在跳板机 `home-jump:/home/jump/.local/bin/aw`，在跳板机上自动本地执行。
+**任何电脑都能用（2026-11-02 创建，2026-12-03 切至新托管机）**：`aw` 也装在跳板机 `home-jump:/home/jump/.local/bin/aw`，默认指向 **VM 207 `bambu-win`**，支持 `-t bambu|wechat|qq|legacy` 切换目标，在跳板机上自动本地执行。
 使用说明放在跳板机 `~/README-auto-win.md`（仓库备份 `claude-skills/auto-win/README-on-home-jump.md`）：
 
 ```bash

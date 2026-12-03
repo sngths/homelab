@@ -4,7 +4,7 @@
 
 > 账号密码见 [credentials.md](credentials.md)（明文，**仓库必须保持私有**）。
 
-最后更新：2026-12-02
+最后更新：2026-12-03
 
 ## 网络
 
@@ -23,7 +23,7 @@
 | 192.168.1.40 | nas | 群晖 NAS，NFS 共享给 PVE 存备份 |
 | 192.168.1.50 | dokploy（VM 200） | Docker 部署平台，Dokploy 面板 :3000 |
 | 192.168.1.51 | pbs（VM 201） | Proxmox Backup Server，网页 :8007 |
-| 192.168.1.52 | auto-win（VM 202，pve3） | Windows 11 托管操作机（拓竹 Bambu Studio） |
+| 192.168.1.52 | auto-win（VM 202，pve3） | 旧 Windows 11 操作机（2026-12-03 已下线关机保留磁盘，由 VM 207 接管） |
 | 192.168.1.53 | home-jump（CT 203，pve2） | 跳板机：wsd + ssh，Claude 从外面进家里网络的入口，见 [services/home-jump.md](services/home-jump.md) |
 | 192.168.1.54 | jellyfin（CT 204，pve2） | Jellyfin 影音服务器 :8096，见 [services/jellyfin.md](services/jellyfin.md) |
 | 192.168.1.55 | wechat-win（VM 205，pve2） | Windows 11 Enterprise LTSC 2024 微信托管机，见 [services/auto-win.md](services/auto-win.md) |
@@ -52,7 +52,7 @@
 
 - [ ] 修改密码：PVE root（三台相同）、One-KVM（仍是出厂默认密码）、dokploy VM 的 ubuntu 用户、PBS 的 root 和 debian 用户
 - [x] 部署 PBS，VM 200 每日增量备份（2026-11-01）
-- [x] auto-win（202）、home-jump（203）、jellyfin（204）、wechat-win（205）、qq-win（206）、bambu-win（207）均已加进 `daily-pbs`（2026-12-02 更新）；以后新的常用虚拟机也要加进去
+- [x] `daily-pbs` 每日增量备份清单：VM 200（dokploy）、CT 203（home-jump）、CT 204（jellyfin）、VM 205（wechat-win）、VM 206（qq-win）、VM 207（bambu-win）；旧机 VM 202（auto-win）于 2026-12-03 下线关机并移出每日备份
 - [x] 清理旧虚拟机第一批（2026-11-02）：k8s 一组及配套、旧 jump、idea、llm-server、旧 Dokploy、mcp-server，共 15 台及其备份
 - [ ] 继续清理：剩下 7 台旧 Windows（100、101、115、116、119、120、124）和几台 Linux 桌面，等用户决定
 - [x] Jellyfin 重建为 CT 204（pve2，2026-11-03），旧 VM 109 已删；后续 MetaTube 刮削和清理见 services/jellyfin.md
