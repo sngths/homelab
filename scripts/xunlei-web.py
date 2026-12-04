@@ -30,6 +30,7 @@ PORT = int(os.environ.get("XUNLEI_WEB_PORT", "8088"))
 AUTH_USER = os.environ.get("XUNLEI_WEB_USER", "tianxing")
 AUTH_PASS = os.environ.get("XUNLEI_WEB_PASS", "")
 AUTO_HIDE_SEC = int(os.environ.get("XUNLEI_AUTO_HIDE_SEC", "180"))
+IDLE_STOP_SEC = int(os.environ.get("XUNLEI_IDLE_STOP_SEC", "900"))
 NOVNC_DIR = os.environ.get("XUNLEI_NOVNC_DIR", "/usr/share/novnc")
 SESSION_COOKIE = "xl_session"
 SESSION_MAX_AGE = 30 * 86400
@@ -53,6 +54,7 @@ LAST_VNC_CLOSED_TS = 0.0
 LAST_LOG = []
 WINDOW_SHOWN = False
 LAST_VIEW_TS = 0.0
+LAST_ACTIVE_TS = time.time()
 
 
 def add_log(msg):
@@ -215,7 +217,60 @@ def extract_links(raw_text):
     return links
 
 
+def is_xunlei_running():
+    r = vm_ps("if (Get-Process thunder,DownloadSDKServer -EA SilentlyContinue) { 'UP' } else { 'DOWN' }", timeout=15)
+    return "UP" in r.stdout
+
+
+def stop_xunlei():
+    global WINDOW_SHOWN, LAST_VIEW_TS
+    close_all_vnc()
+    vm_ps("Get-Process thunder,DownloadSDKServer,xllite,ThunderStart -EA SilentlyContinue | Stop-Process -Force -EA SilentlyContinue; 'STOPPED'", timeout=20)
+    WINDOW_SHOWN = False
+    LAST_VIEW_TS = 0.0
+
+
+def nas_latest_mtime():
+    r = run_ssh(PVE2, "find /mnt/nas-qb/xunlei -maxdepth 3 -printf '%T@\\n' 2>/dev/null | sort -n | tail -n 1", timeout=15)
+    try:
+        return float((r.stdout or "").strip() or "0")
+    except ValueError:
+        return 0.0
+
+
+def idle_stop_watchdog():
+    """后台守护：连续 IDLE_STOP_SEC 秒无 NAS 下载写入且无实时桌面访问时，自动关闭迅雷实现真正 0 上传。"""
+    global LAST_ACTIVE_TS
+    while True:
+        time.sleep(60)
+        if IDLE_STOP_SEC <= 0:
+            continue
+        now = time.time()
+        with VNC_LOCK:
+            if len(ACTIVE_VNC_SOCKS) > 0:
+                LAST_ACTIVE_TS = now
+                continue
+        if now - LAST_ACTIVE_TS < IDLE_STOP_SEC:
+            continue
+        if not OP_LOCK.acquire(blocking=False):
+            continue
+        try:
+            if not is_xunlei_running():
+                continue
+            latest = nas_latest_mtime()
+            idle_sec = now - max(latest, LAST_ACTIVE_TS)
+            if idle_sec >= IDLE_STOP_SEC:
+                stop_xunlei()
+                add_log(f"连续 {IDLE_STOP_SEC // 60} 分钟无下载写入，已自动停止迅雷（0 上传）")
+        except Exception:
+            pass
+        finally:
+            OP_LOCK.release()
+
+
 def ensure_xunlei_running():
+    global LAST_ACTIVE_TS
+    LAST_ACTIVE_TS = time.time()
     r = vm_ps("if (Get-Process thunder -EA SilentlyContinue) { 'UP' } else { Start-ScheduledTask -TaskName 'AutoStart-Xunlei'; 'STARTING' }")
     if "STARTING" in r.stdout:
         add_log("迅雷未运行，已触发启动并等待就绪...")
@@ -373,12 +428,13 @@ HTML_PAGE = r"""<!doctype html>
 <body>
 <div class="wrap">
   <header>
-    <div style="display:flex;align-items:center;">
+    <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
       <h1>⚡ 远程批量下载投递</h1>
-      <span class="badge">隐私模式 · 平时自动隐藏</span>
+      <span class="badge">公网上传≤150KB/s · 闲置15分自动停</span>
     </div>
-    <div style="display:flex;gap:8px;">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <button class="sec" onclick="hideScreen()">一键隐藏迅雷</button>
+      <button class="danger" onclick="stopXunleiNow()">停止迅雷(0上传)</button>
       <form method="post" action="/logout" style="margin:0;"><button type="submit" class="sec">退出登录</button></form>
     </div>
   </header>
@@ -594,6 +650,20 @@ function showScreen(){
   document.getElementById('btnShowScreen').classList.add('hidden');
   document.getElementById('btnHideScreen').classList.remove('hidden');
   connectVnc();
+}
+function stopXunleiNow(){
+  screenOpen = false;
+  if(pseudoFull){ pseudoFull = false; document.getElementById('vncCard').classList.remove('pseudo-full'); }
+  stopCompat();
+  disconnectVnc();
+  document.getElementById('screenPanel').classList.add('hidden');
+  document.getElementById('btnShowScreen').classList.remove('hidden');
+  document.getElementById('btnHideScreen').classList.add('hidden');
+  document.getElementById('statusText').textContent = '正在停止迅雷进程...';
+  apiReq('POST', '/api/stop', {}, function(err, d){
+    document.getElementById('statusText').textContent = (d && d.ok) ? '迅雷已彻底停止（0 上传），下次投递自动拉起' : '停止失败';
+    setTimeout(function(){ document.getElementById('statusText').textContent=''; }, 4000);
+  });
 }
 function hideScreen(){
   screenOpen = false;
@@ -1148,6 +1218,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 set_xunlei_window(mode)
             add_log("唤出迅雷画面" if mode == "show" else "最小化隐藏迅雷")
             return self._send_json({"ok": True, "mode": mode})
+        elif p == "/api/stop":
+            with OP_LOCK:
+                stop_xunlei()
+            add_log("已手动停止迅雷进程（0 上传）")
+            return self._send_json({"ok": True})
         elif p == "/api/vnc-ticket":
             try:
                 with OP_LOCK:
@@ -1220,5 +1295,6 @@ class ThreadedServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 if __name__ == "__main__":
     threading.Thread(target=auto_hide_watchdog, daemon=True).start()
-    add_log(f"迅雷隐私投递服务启动，监听 0.0.0.0:{PORT}（鉴权={'开启' if AUTH_PASS else '关闭'}，自动隐藏={AUTO_HIDE_SEC}s）")
+    threading.Thread(target=idle_stop_watchdog, daemon=True).start()
+    add_log(f"迅雷隐私投递服务启动，监听 0.0.0.0:{PORT}（鉴权={'开启' if AUTH_PASS else '关闭'}，自动隐藏={AUTO_HIDE_SEC}s，闲置停止={IDLE_STOP_SEC}s）")
     ThreadedServer(("0.0.0.0", PORT), Handler).serve_forever()
