@@ -2,13 +2,15 @@
 """极简迅雷批量磁力投递与隐私保护 Web 服务（运行在 home-jump，监听 :8088）。
 
 隐私与核心特性：
-  1. 全接口强制 HTTP Basic Auth（账号密码通过环境变量 XUNLEI_WEB_USER / XUNLEI_WEB_PASS 配置）。
+  1. 网页表单登录 + 30 天 HttpOnly Cookie 免重复登录（同时兼容 HTTP Basic Auth，账号密码通过环境变量 XUNLEI_WEB_USER / XUNLEI_WEB_PASS 配置）。
   2. 网页打开默认折叠画面与文件列表，绝不自动拉取截图或文件名。
   3. 平时 VM 209 迅雷保持最小化隐藏（PVE 控制台仅见空白桌面）；投递任务时自动唤出、解析后点击「立即下载」，
      完成后自动重新最小化隐藏；主动展开查看画面时支持远程点击，关闭页面或空闲 60 秒后后台自动隐藏。
 """
 import base64
+import hashlib
 import hmac
+import http.cookies
 import http.server
 import json
 import os
@@ -24,6 +26,8 @@ PORT = int(os.environ.get("XUNLEI_WEB_PORT", "8088"))
 AUTH_USER = os.environ.get("XUNLEI_WEB_USER", "tianxing")
 AUTH_PASS = os.environ.get("XUNLEI_WEB_PASS", "")
 AUTO_HIDE_SEC = int(os.environ.get("XUNLEI_AUTO_HIDE_SEC", "60"))
+SESSION_COOKIE = "xl_session"
+SESSION_MAX_AGE = 30 * 86400
 
 PVE2 = "root@192.168.1.2"
 VM_IP = "192.168.1.60"
@@ -306,6 +310,7 @@ HTML_PAGE = r"""<!doctype html>
     </div>
     <div style="display:flex;gap:8px;">
       <button class="sec" onclick="hideScreen()">一键隐藏迅雷</button>
+      <form method="post" action="/logout" style="margin:0;"><button type="submit" class="sec">退出登录</button></form>
     </div>
   </header>
 
@@ -486,13 +491,72 @@ window.addEventListener('beforeunload', ()=>{
 """
 
 
+LOGIN_PAGE = r"""<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>远程下载 · 登录</title>
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:18px;
+         font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:#0f172a; color:#e2e8f0; }
+  .box { width:100%; max-width:360px; background:#1e293b; border:1px solid #334155; border-radius:14px; padding:24px; }
+  h1 { margin:0 0 6px; font-size:19px; }
+  .sub { font-size:13px; color:#94a3b8; margin-bottom:18px; }
+  label { display:block; font-size:13px; color:#cbd5e1; margin:12px 0 6px; }
+  input { width:100%; background:#0b1220; color:#e2e8f0; border:1px solid #334155; border-radius:8px;
+          padding:11px 12px; font-size:15px; outline:none; }
+  input:focus { border-color:#3b82f6; }
+  button { width:100%; margin-top:18px; background:#3b82f6; color:#fff; border:none; border-radius:8px;
+           padding:11px; font-size:15px; font-weight:600; cursor:pointer; }
+  button:hover { background:#2563eb; }
+  .err { margin-top:12px; padding:9px 12px; border-radius:8px; background:#451a03; border:1px solid #b45309;
+         color:#fde68a; font-size:13px; }
+</style>
+</head>
+<body>
+<form class="box" method="post" action="/login">
+  <h1>⚡ 远程下载</h1>
+  <div class="sub">登录一次后 30 天内免重复输入</div>
+  <label for="u">账号</label>
+  <input id="u" name="username" type="text" value="__DEFAULT_USER__" autocomplete="username" required>
+  <label for="p">密码</label>
+  <input id="p" name="password" type="password" autocomplete="current-password" autofocus required>
+  __ERR_HTML__
+  <button type="submit">登录</button>
+</form>
+</body>
+</html>
+"""
+
+
+def _session_token():
+    return hmac.new(
+        AUTH_PASS.encode("utf-8"),
+        f"xl-session-v1:{AUTH_USER}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
-    def _check_auth(self):
+    def _is_authed(self):
         if not AUTH_PASS:
             return True
+        # 1. Cookie session
+        cookie_hdr = self.headers.get("Cookie", "")
+        if cookie_hdr:
+            c = http.cookies.SimpleCookie()
+            try:
+                c.load(cookie_hdr)
+                if SESSION_COOKIE in c and hmac.compare_digest(c[SESSION_COOKIE].value, _session_token()):
+                    return True
+            except Exception:
+                pass
+        # 2. HTTP Basic Auth (兼容脚本/curl)
         hdr = self.headers.get("Authorization", "")
         if hdr.startswith("Basic "):
             try:
@@ -502,12 +566,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return True
             except Exception:
                 pass
-        self.send_response(401)
-        self.send_header("WWW-Authenticate", 'Basic realm="Homelab Download"')
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
-        self.end_headers()
-        self.wfile.write("需要登录密码".encode("utf-8"))
         return False
+
+    def _send_html(self, html, code=200):
+        b = html.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def _render_login(self, err="", code=200):
+        err_html = f'<div class="err">{err}</div>' if err else ""
+        page = LOGIN_PAGE.replace("__DEFAULT_USER__", AUTH_USER).replace("__ERR_HTML__", err_html)
+        self._send_html(page, code=code)
 
     def _send_json(self, obj, code=200):
         b = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -519,17 +592,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         global LAST_VIEW_TS
-        if not self._check_auth():
-            return
         p = urllib.parse.urlparse(self.path).path
+        if p == "/login":
+            if self._is_authed():
+                self.send_response(303)
+                self.send_header("Location", "/")
+                self.end_headers()
+                return
+            return self._render_login()
+        if not self._is_authed():
+            if p == "/":
+                return self._render_login()
+            return self._send_json({"ok": False, "error": "unauthorized"}, 401)
         if p == "/":
-            b = HTML_PAGE.encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(b)))
-            self.end_headers()
-            self.wfile.write(b)
+            self._send_html(HTML_PAGE)
         elif p == "/api/shot":
             try:
                 if WINDOW_SHOWN:
@@ -550,17 +626,48 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         global LAST_VIEW_TS
-        if not self._check_auth():
-            return
         p = urllib.parse.urlparse(self.path).path
+        length = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(length) if length else b""
+
+        if p == "/login":
+            ct = self.headers.get("Content-Type", "")
+            u, pw = "", ""
+            if "application/json" in ct:
+                try:
+                    d = json.loads(body.decode("utf-8"))
+                    u, pw = str(d.get("username", "")), str(d.get("password", ""))
+                except Exception:
+                    pass
+            else:
+                qs = urllib.parse.parse_qs(body.decode("utf-8", "ignore"))
+                u = (qs.get("username") or [""])[0].strip()
+                pw = (qs.get("password") or [""])[0].strip()
+            if (not AUTH_PASS) or (hmac.compare_digest(u, AUTH_USER) and hmac.compare_digest(pw, AUTH_PASS)):
+                self.send_response(303)
+                self.send_header("Set-Cookie", f"{SESSION_COOKIE}={_session_token()}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_MAX_AGE}")
+                self.send_header("Location", "/")
+                self.end_headers()
+            else:
+                self._render_login("账号或密码错误，请重试", code=401)
+            return
+
+        if p == "/logout":
+            self.send_response(303)
+            self.send_header("Set-Cookie", f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+            self.send_header("Location", "/")
+            self.end_headers()
+            return
+
+        if not self._is_authed():
+            return self._send_json({"ok": False, "error": "unauthorized"}, 401)
+
         if p == "/api/hide_beacon":
             threading.Thread(target=lambda: (OP_LOCK.acquire(), set_xunlei_window("hide"), OP_LOCK.release()), daemon=True).start()
             return self._send_json({"ok": True})
 
-        length = int(self.headers.get("Content-Length", "0"))
-        body = self.rfile.read(length) if length else b"{}"
         try:
-            data = json.loads(body.decode("utf-8"))
+            data = json.loads((body or b"{}").decode("utf-8"))
         except Exception:
             return self._send_json({"ok": False, "error": "Invalid JSON"}, 400)
 

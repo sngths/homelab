@@ -23,7 +23,7 @@
 
 ## 网页批量投递面板（`xunlei-web`，隐私模式）
 
-- **访问地址**：**http://192.168.1.53:8088** （全接口强制 HTTP Basic Auth，账号 `tianxing`，密码见 [../credentials.md](../credentials.md)，环境变量存于 home-jump `/etc/xunlei-web.env` `chmod 600`；不暴露公网）
+- **访问地址**：**http://192.168.1.53:8088** （网页表单登录 + 30 天 HttpOnly Cookie 免重复输入，同时兼容 HTTP Basic Auth；账号 `tianxing`，密码见 [../credentials.md](../credentials.md)，环境变量存于 home-jump `/etc/xunlei-web.env` `chmod 600`；不暴露公网）
 - **运行位置**：`home-jump`（CT 203），源码 [`scripts/xunlei-web.py`](../scripts/xunlei-web.py)，systemd 服务 `xunlei-web.service`（`jump` 用户，开机自启）。
 - **隐私与核心能力**：
   1. **平时自动隐藏**：VM 209 迅雷默认最小化在后台下载，PVE 网页点开 209 控制台只看到纯空白桌面；网页打开后默认折叠画面和文件列表（绝不自动拉取截图和文件名）。
