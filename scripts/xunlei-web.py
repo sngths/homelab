@@ -13,10 +13,14 @@ import hmac
 import http.cookies
 import http.server
 import json
+import mimetypes
 import os
 import re
+import secrets
 import shlex
+import socket
 import socketserver
+import struct
 import subprocess
 import threading
 import time
@@ -25,9 +29,11 @@ import urllib.parse
 PORT = int(os.environ.get("XUNLEI_WEB_PORT", "8088"))
 AUTH_USER = os.environ.get("XUNLEI_WEB_USER", "tianxing")
 AUTH_PASS = os.environ.get("XUNLEI_WEB_PASS", "")
-AUTO_HIDE_SEC = int(os.environ.get("XUNLEI_AUTO_HIDE_SEC", "60"))
+AUTO_HIDE_SEC = int(os.environ.get("XUNLEI_AUTO_HIDE_SEC", "180"))
+NOVNC_DIR = os.environ.get("XUNLEI_NOVNC_DIR", "/usr/share/novnc")
 SESSION_COOKIE = "xl_session"
 SESSION_MAX_AGE = 30 * 86400
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 PVE2 = "root@192.168.1.2"
 VM_IP = "192.168.1.60"
@@ -40,6 +46,10 @@ SSH_OPTS = [
 ]
 
 OP_LOCK = threading.Lock()
+VNC_LOCK = threading.Lock()
+VNC_TICKETS = {}          # ticket -> expire_ts
+ACTIVE_VNC_SOCKS = set()  # currently open websocket client sockets
+LAST_VNC_CLOSED_TS = 0.0
 LAST_LOG = []
 WINDOW_SHOWN = False
 LAST_VIEW_TS = 0.0
@@ -83,21 +93,67 @@ def set_xunlei_window(mode):
         LAST_VIEW_TS = 0.0
 
 
+def close_all_vnc():
+    with VNC_LOCK:
+        socks = list(ACTIVE_VNC_SOCKS)
+    for s in socks:
+        try:
+            s.shutdown(socket.SHUT_RDWR)
+        except Exception:
+            pass
+        try:
+            s.close()
+        except Exception:
+            pass
+
+
 def auto_hide_watchdog():
-    """后台守护：主动展开画面后若超过 AUTO_HIDE_SEC 无访问，自动最小化隐藏迅雷。"""
-    global WINDOW_SHOWN
+    """后台守护：
+    1. 若有 VNC 连接但超过 AUTO_HIDE_SEC 无任何键鼠操作，自动断开并最小化隐藏迅雷；
+    2. 若所有 VNC 已断开超过 5 秒且迅雷窗口仍显示，自动最小化恢复空白桌面；
+    3. 非 VNC 模式下超过 AUTO_HIDE_SEC 无访问同样自动隐藏。
+    """
+    global WINDOW_SHOWN, LAST_VNC_CLOSED_TS
     while True:
-        time.sleep(5)
-        if WINDOW_SHOWN and LAST_VIEW_TS > 0 and (time.time() - LAST_VIEW_TS > AUTO_HIDE_SEC):
-            if OP_LOCK.acquire(blocking=False):
-                try:
-                    if WINDOW_SHOWN and (time.time() - LAST_VIEW_TS > AUTO_HIDE_SEC):
-                        set_xunlei_window("hide")
-                        add_log(f"空闲超过 {AUTO_HIDE_SEC} 秒，已自动最小化隐藏迅雷")
-                except Exception:
-                    pass
-                finally:
-                    OP_LOCK.release()
+        time.sleep(3)
+        now = time.time()
+        with VNC_LOCK:
+            active_cnt = len(ACTIVE_VNC_SOCKS)
+            closed_ts = LAST_VNC_CLOSED_TS
+            # 顺手清理过期 ticket
+            for tk in [k for k, exp in VNC_TICKETS.items() if exp < now]:
+                VNC_TICKETS.pop(tk, None)
+
+        if not WINDOW_SHOWN:
+            continue
+
+        should_hide = False
+        reason = ""
+        if active_cnt > 0:
+            if LAST_VIEW_TS > 0 and (now - LAST_VIEW_TS > AUTO_HIDE_SEC):
+                close_all_vnc()
+                should_hide = True
+                reason = f"实时桌面空闲超过 {AUTO_HIDE_SEC} 秒，已断开并隐藏迅雷"
+        else:
+            if closed_ts > 0 and (now - closed_ts > 5):
+                should_hide = True
+                reason = "实时桌面已关闭，已自动最小化隐藏迅雷"
+            elif LAST_VIEW_TS > 0 and (now - LAST_VIEW_TS > AUTO_HIDE_SEC):
+                should_hide = True
+                reason = f"空闲超过 {AUTO_HIDE_SEC} 秒，已自动最小化隐藏迅雷"
+
+        if should_hide and OP_LOCK.acquire(blocking=False):
+            try:
+                with VNC_LOCK:
+                    still_none = len(ACTIVE_VNC_SOCKS) == 0
+                if WINDOW_SHOWN and still_none:
+                    set_xunlei_window("hide")
+                    LAST_VNC_CLOSED_TS = 0.0
+                    add_log(reason)
+            except Exception:
+                pass
+            finally:
+                OP_LOCK.release()
 
 
 def take_shot_bytes():
@@ -291,8 +347,16 @@ HTML_PAGE = r"""<!doctype html>
   .msg.ok { display:block; background:#052e16; border:1px solid #166534; color:#86efac; }
   .msg.err { display:block; background:#451a03; border:1px solid #b45309; color:#fde68a; }
   .hidden { display:none; }
-  .screen-wrap { position:relative; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#000; margin-top:10px; }
-  #screen { width:100%; display:block; cursor:crosshair; }
+  .screen-wrap { position:relative; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#000; margin-top:10px; width:100%; aspect-ratio:16/10; }
+  #vncScreen { width:100%; height:100%; overscroll-behavior:contain; touch-action:none; }
+  #vncCard:fullscreen { background:#0b1220; border:none; border-radius:0; padding:10px; display:flex; flex-direction:column; height:100vh; width:100vw; }
+  #vncCard:fullscreen .screen-wrap { flex:1; aspect-ratio:auto; margin-top:8px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#64748b; margin-right:6px; vertical-align:middle; }
+  .dot.on { background:#22c55e; box-shadow:0 0 6px #22c55e; }
+  .dot.busy { background:#f59e0b; }
+  .paste-row { display:flex; gap:8px; margin-top:8px; }
+  .paste-row input { flex:1; background:#0b1220; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 10px; font-size:13px; outline:none; }
+  .paste-row input:focus { border-color:var(--accent); }
   .hint { font-size:12px; color:var(--muted); margin-top:6px; }
   table { width:100%; border-collapse:collapse; font-size:13px; margin-top:10px; }
   th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); }
@@ -327,25 +391,33 @@ HTML_PAGE = r"""<!doctype html>
     <div id="msgBox" class="msg"></div>
   </div>
 
-  <div class="card">
+  <div class="card" id="vncCard">
     <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
-      <strong>迅雷实时画面（默认隐藏，点击才唤出）</strong>
+      <div>
+        <strong>迅雷实时交互桌面（默认隐藏，点击才唤出）</strong>
+        <span id="vncBadge" style="font-size:12px;color:var(--muted);margin-left:8px;"><span id="vncDot" class="dot"></span><span id="vncState">未连接</span></span>
+      </div>
       <div style="display:flex;gap:8px;align-items:center;">
-        <button id="btnShowScreen" class="sec" onclick="showScreen()">展开并唤出迅雷画面</button>
+        <button id="btnShowScreen" class="sec" onclick="showScreen()">展开迅雷实时桌面</button>
         <button id="btnHideScreen" class="danger hidden" onclick="hideScreen()">隐藏迅雷并收起</button>
       </div>
     </div>
     <div id="screenPanel" class="hidden">
       <div class="bar" style="margin-top:10px;">
-        <button class="sec" onclick="refreshShot()">刷新画面</button>
-        <button class="sec" onclick="sendEsc()">按 Esc 关弹窗</button>
-        <button class="sec" onclick="clickDownloadBtn()">点「立即下载」</button>
-        <label style="font-size:13px;color:var(--muted);"><input type="checkbox" id="autoRef" checked> 每 6 秒自动刷新（离开页面 60 秒后自动隐藏）</label>
+        <button class="sec" onclick="toggleFullscreen()">⛶ 全屏操作</button>
+        <button class="sec" onclick="scrollDesktop(-6)">↑ 向上滚</button>
+        <button class="sec" onclick="scrollDesktop(6)">↓ 向下滚</button>
+        <button class="sec" onclick="sendEsc()">按 Esc</button>
+        <button class="sec" onclick="connectVnc()">重连</button>
       </div>
       <div class="screen-wrap">
-        <img id="screen" alt="迅雷实时画面" onclick="onScreenClick(event)">
+        <div id="vncScreen"></div>
       </div>
-      <div class="hint">直接点击图片任意位置即可远程操作迅雷，看完点「隐藏迅雷并收起」即可让 PVE 恢复空白桌面。</div>
+      <div class="paste-row">
+        <input id="pasteInput" type="text" placeholder="输入中文或文字后点发送（自动粘贴到迅雷当前输入框）" onkeydown="if(event.key==='Enter')sendPaste()">
+        <button class="sec" onclick="sendPaste()">发送粘贴</button>
+      </div>
+      <div class="hint">电脑端可直接在画面里<b>左键、右键、双击、滚轮、拖拽滚动条、键盘打字</b>（点「全屏操作」更爽）；手机端可用上方「↑/↓滚动」按钮。关闭页面 5 秒或空闲 3 分钟自动隐藏迅雷。</div>
     </div>
   </div>
 
@@ -370,7 +442,8 @@ HTML_PAGE = r"""<!doctype html>
 <script>
 let screenOpen = false;
 let filesOpen = false;
-let timer = null;
+let rfb = null;
+let RFBClass = null;
 
 function fmtSize(b){
   if(b>=1073741824) return (b/1073741824).toFixed(2)+' GB';
@@ -378,32 +451,102 @@ function fmtSize(b){
   if(b>=1024) return (b/1024).toFixed(0)+' KB';
   return b+' B';
 }
-function refreshShot(){
-  if(!screenOpen) return;
-  document.getElementById('screen').src = '/api/shot?t=' + Date.now();
+function setVncState(state, cls){
+  document.getElementById('vncState').textContent = state;
+  const dot = document.getElementById('vncDot');
+  dot.className = 'dot' + (cls ? ' ' + cls : '');
+}
+async function ensureRFB(){
+  if(!RFBClass){
+    const mod = await import('/novnc/core/rfb.js');
+    RFBClass = mod.default;
+  }
+  return RFBClass;
+}
+function disconnectVnc(){
+  if(rfb){
+    try{ rfb.disconnect(); }catch(e){}
+    rfb = null;
+  }
+  document.getElementById('vncScreen').innerHTML = '';
+  setVncState('未连接', '');
+}
+async function connectVnc(){
+  disconnectVnc();
+  setVncState('正在唤出迅雷并建立实时桌面...', 'busy');
+  try{
+    const RFB = await ensureRFB();
+    const r = await fetch('/api/vnc-ticket', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+    if(r.status === 401){ location.reload(); return; }
+    const d = await r.json();
+    if(!d.ok) throw new Error(d.error || '获取连接令牌失败');
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = `${proto}//${location.host}/ws/vnc?ticket=${encodeURIComponent(d.ticket)}`;
+    const container = document.getElementById('vncScreen');
+    rfb = new RFB(container, url, { credentials: { password: d.ticket } });
+    rfb.scaleViewport = true;
+    rfb.resizeSession = false;
+    rfb.showDotCursor = false;
+    rfb.qualityLevel = 7;
+    rfb.compressionLevel = 2;
+    rfb.addEventListener('connect', ()=>{
+      setVncState('已连接 · 实时交互中', 'on');
+      try{ rfb.focus(); }catch(e){}
+    });
+    rfb.addEventListener('disconnect', (e)=>{
+      rfb = null;
+      if(screenOpen){
+        setVncState(e.detail && e.detail.clean ? '已断开（可点重连）' : '连接中断（可点重连）', '');
+      }else{
+        setVncState('未连接', '');
+      }
+    });
+  }catch(e){
+    setVncState('连接失败：' + e.message, '');
+  }
 }
 async function showScreen(){
-  document.getElementById('statusText').textContent = '正在唤出迅雷窗口...';
-  await fetch('/api/window', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mode:'show'})});
   screenOpen = true;
   document.getElementById('screenPanel').classList.remove('hidden');
   document.getElementById('btnShowScreen').classList.add('hidden');
   document.getElementById('btnHideScreen').classList.remove('hidden');
-  document.getElementById('statusText').textContent = '';
-  refreshShot();
-  if(timer) clearInterval(timer);
-  timer = setInterval(()=>{ if(screenOpen && document.getElementById('autoRef').checked) refreshShot(); }, 6000);
+  await connectVnc();
 }
 async function hideScreen(){
   screenOpen = false;
-  if(timer){ clearInterval(timer); timer = null; }
+  if(document.fullscreenElement){
+    try{ await document.exitFullscreen(); }catch(e){}
+  }
+  disconnectVnc();
   document.getElementById('screenPanel').classList.add('hidden');
-  document.getElementById('screen').removeAttribute('src');
   document.getElementById('btnShowScreen').classList.remove('hidden');
   document.getElementById('btnHideScreen').classList.add('hidden');
   await fetch('/api/window', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mode:'hide'})});
   document.getElementById('statusText').textContent = '已最小化隐藏迅雷';
   setTimeout(()=>{ document.getElementById('statusText').textContent=''; }, 2000);
+}
+function toggleFullscreen(){
+  const card = document.getElementById('vncCard');
+  if(!document.fullscreenElement){
+    card.requestFullscreen && card.requestFullscreen();
+  }else{
+    document.exitFullscreen && document.exitFullscreen();
+  }
+}
+async function scrollDesktop(delta){
+  await fetch('/api/scroll', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({delta})});
+}
+async function sendPaste(){
+  const inp = document.getElementById('pasteInput');
+  const txt = inp.value;
+  if(!txt) return;
+  const r = await fetch('/api/paste', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text:txt})});
+  if(r.status === 401){ location.reload(); return; }
+  const d = await r.json();
+  if(d.ok){
+    inp.value = '';
+    if(rfb) try{ rfb.focus(); }catch(e){}
+  }
 }
 async function submitLinks(){
   const raw = document.getElementById('urls').value.trim();
@@ -416,11 +559,11 @@ async function submitLinks(){
   box.className = 'msg';
   try{
     const r = await fetch('/api/submit', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text:raw, keep_visible:screenOpen})});
+    if(r.status === 401){ location.reload(); return; }
     const d = await r.json();
     box.textContent = d.message || d.error || '完成';
     box.className = 'msg ' + (d.ok ? 'ok' : 'err');
     if(d.ok) document.getElementById('urls').value = '';
-    if(screenOpen) refreshShot();
     if(filesOpen) loadFiles();
   }catch(e){
     box.textContent = '请求失败：' + e;
@@ -430,23 +573,11 @@ async function submitLinks(){
     st.textContent = '';
   }
 }
-async function onScreenClick(ev){
-  if(!screenOpen) return;
-  const img = ev.target;
-  const rect = img.getBoundingClientRect();
-  const x = Math.round((ev.clientX - rect.left) / rect.width * 1280);
-  const y = Math.round((ev.clientY - rect.top) / rect.height * 800);
-  document.getElementById('statusText').textContent = `远程点击 (${x}, ${y})...`;
-  await fetch('/api/click', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({x,y})});
-  setTimeout(()=>{ refreshShot(); document.getElementById('statusText').textContent=''; }, 900);
-}
 async function sendEsc(){
+  if(rfb){
+    try{ rfb.sendKey(0xFF1B); rfb.focus(); return; }catch(e){}
+  }
   await fetch('/api/key', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({key:'esc'})});
-  setTimeout(refreshShot, 700);
-}
-async function clickDownloadBtn(){
-  await fetch('/api/click', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({x:858,y:703})});
-  setTimeout(refreshShot, 1500);
 }
 async function toggleFiles(){
   filesOpen = !filesOpen;
@@ -467,6 +598,7 @@ async function toggleFiles(){
 }
 async function loadFiles(){
   const r = await fetch('/api/files');
+  if(r.status === 401){ location.reload(); return; }
   const d = await r.json();
   const tb = document.getElementById('fileRows');
   if(!d.files || !d.files.length){
@@ -482,6 +614,7 @@ async function loadFiles(){
 }
 window.addEventListener('beforeunload', ()=>{
   if(screenOpen){
+    disconnectVnc();
     navigator.sendBeacon('/api/hide_beacon');
   }
 });
@@ -539,6 +672,48 @@ def _session_token():
     ).hexdigest()
 
 
+def _ws_pack_frame(opcode, payload: bytes) -> bytes:
+    n = len(payload)
+    b0 = 0x80 | (opcode & 0x0F)
+    if n < 126:
+        hdr = struct.pack("!BB", b0, n)
+    elif n < 65536:
+        hdr = struct.pack("!BBH", b0, 126, n)
+    else:
+        hdr = struct.pack("!BBQ", b0, 127, n)
+    return hdr + payload
+
+
+def _ws_read_frame(rfile):
+    hdr = rfile.read(2)
+    if len(hdr) < 2:
+        return None
+    b0, b1 = hdr[0], hdr[1]
+    fin = (b0 & 0x80) != 0
+    opcode = b0 & 0x0F
+    masked = (b1 & 0x80) != 0
+    length = b1 & 0x7F
+    if length == 126:
+        ext = rfile.read(2)
+        if len(ext) < 2:
+            return None
+        length = struct.unpack("!H", ext)[0]
+    elif length == 127:
+        ext = rfile.read(8)
+        if len(ext) < 8:
+            return None
+        length = struct.unpack("!Q", ext)[0]
+    mask = rfile.read(4) if masked else b""
+    if masked and len(mask) < 4:
+        return None
+    payload = rfile.read(length) if length else b""
+    if len(payload) < length:
+        return None
+    if masked and payload:
+        payload = bytes(payload[i] ^ mask[i & 3] for i in range(length))
+    return fin, opcode, payload
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
@@ -590,9 +765,175 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def _serve_novnc_static(self, rel_path):
+        base = os.path.realpath(NOVNC_DIR)
+        rel_clean = urllib.parse.unquote(rel_path).lstrip("/")
+        full = os.path.realpath(os.path.join(base, rel_clean))
+        if not (full == base or full.startswith(base + os.sep)) or not os.path.isfile(full):
+            return self.send_error(404)
+        ext = os.path.splitext(full)[1].lower()
+        ctype = {
+            ".js": "application/javascript; charset=utf-8",
+            ".mjs": "application/javascript; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".html": "text/html; charset=utf-8",
+            ".svg": "image/svg+xml",
+            ".png": "image/png",
+            ".ico": "image/x-icon",
+            ".woff": "font/woff",
+            ".woff2": "font/woff2",
+        }.get(ext) or mimetypes.guess_type(full)[0] or "application/octet-stream"
+        try:
+            with open(full, "rb") as f:
+                data = f.read()
+        except OSError:
+            return self.send_error(404)
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "public, max-age=86400")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _handle_ws_vnc(self, query_str):
+        global LAST_VIEW_TS, LAST_VNC_CLOSED_TS
+        qs = urllib.parse.parse_qs(query_str)
+        ticket = (qs.get("ticket") or [""])[0].strip()
+        if not re.match(r"^[0-9a-f]{8}$", ticket):
+            return self.send_error(403, "Invalid ticket")
+        now = time.time()
+        with VNC_LOCK:
+            exp = VNC_TICKETS.pop(ticket, None)
+        if exp is None or exp < now:
+            return self.send_error(403, "Ticket expired")
+
+        ws_key = self.headers.get("Sec-WebSocket-Key", "").strip()
+        if not ws_key:
+            return self.send_error(400, "Missing Sec-WebSocket-Key")
+
+        accept = base64.b64encode(hashlib.sha1((ws_key + WS_GUID).encode("ascii")).digest()).decode("ascii")
+        protos = [x.strip() for x in self.headers.get("Sec-WebSocket-Protocol", "").split(",") if x.strip()]
+        resp_lines = [
+            "HTTP/1.1 101 Switching Protocols",
+            "Upgrade: websocket",
+            "Connection: Upgrade",
+            f"Sec-WebSocket-Accept: {accept}",
+        ]
+        if "binary" in protos:
+            resp_lines.append("Sec-WebSocket-Protocol: binary")
+        resp_bytes = ("\r\n".join(resp_lines) + "\r\n\r\n").encode("ascii")
+
+        sock = self.connection
+        try:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except Exception:
+            pass
+        sock.sendall(resp_bytes)
+        self.close_connection = True
+
+        proc = subprocess.Popen(
+            ["ssh"] + SSH_OPTS + ["-T", "-e", "none", PVE2, f"LC_PVE_TICKET={ticket} qm vncproxy {VMID}"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            bufsize=0,
+        )
+
+        ws_send_lock = threading.Lock()
+        stop_ev = threading.Event()
+        with VNC_LOCK:
+            ACTIVE_VNC_SOCKS.add(sock)
+            LAST_VNC_CLOSED_TS = 0.0
+        LAST_VIEW_TS = time.time()
+        add_log("建立实时交互桌面连接（noVNC）")
+
+        def pump_vnc_to_ws():
+            fd = proc.stdout.fileno()
+            try:
+                while not stop_ev.is_set():
+                    chunk = os.read(fd, 65536)
+                    if not chunk:
+                        break
+                    frame = _ws_pack_frame(0x2, chunk)
+                    with ws_send_lock:
+                        sock.sendall(frame)
+            except Exception:
+                pass
+            finally:
+                stop_ev.set()
+                try:
+                    with ws_send_lock:
+                        sock.sendall(_ws_pack_frame(0x8, b""))
+                except Exception:
+                    pass
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except Exception:
+                    pass
+
+        t_out = threading.Thread(target=pump_vnc_to_ws, daemon=True)
+        t_out.start()
+
+        try:
+            frag_buf = bytearray()
+            while not stop_ev.is_set():
+                res = _ws_read_frame(self.rfile)
+                if res is None:
+                    break
+                fin, opcode, payload = res
+                if opcode == 0x8:  # Close
+                    with ws_send_lock:
+                        try:
+                            sock.sendall(_ws_pack_frame(0x8, b""))
+                        except Exception:
+                            pass
+                    break
+                elif opcode == 0x9:  # Ping
+                    with ws_send_lock:
+                        sock.sendall(_ws_pack_frame(0xA, payload))
+                    continue
+                elif opcode == 0xA:  # Pong
+                    continue
+                elif opcode in (0x1, 0x2, 0x0):
+                    if opcode != 0x0:
+                        frag_buf = bytearray(payload)
+                    else:
+                        frag_buf.extend(payload)
+                    if fin and frag_buf:
+                        data = bytes(frag_buf)
+                        frag_buf.clear()
+                        # RFB KeyEvent(4) / PointerEvent(5) / ClientCutText(6) 刷新活跃时间
+                        if data[0] in (4, 5, 6):
+                            LAST_VIEW_TS = time.time()
+                        proc.stdin.write(data)
+                        proc.stdin.flush()
+        except Exception:
+            pass
+        finally:
+            stop_ev.set()
+            try:
+                proc.stdin.close()
+            except Exception:
+                pass
+            try:
+                proc.terminate()
+                proc.wait(timeout=2)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+            with VNC_LOCK:
+                ACTIVE_VNC_SOCKS.discard(sock)
+                if not ACTIVE_VNC_SOCKS:
+                    LAST_VNC_CLOSED_TS = time.time()
+            t_out.join(timeout=1.5)
+            add_log("实时交互桌面连接已关闭")
+
     def do_GET(self):
         global LAST_VIEW_TS
-        p = urllib.parse.urlparse(self.path).path
+        parsed = urllib.parse.urlparse(self.path)
+        p = parsed.path
         if p == "/login":
             if self._is_authed():
                 self.send_response(303)
@@ -606,6 +947,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send_json({"ok": False, "error": "unauthorized"}, 401)
         if p == "/":
             self._send_html(HTML_PAGE)
+        elif p == "/ws/vnc":
+            self._handle_ws_vnc(parsed.query)
+        elif p.startswith("/novnc/"):
+            self._serve_novnc_static(p[len("/novnc/"):])
         elif p == "/api/shot":
             try:
                 if WINDOW_SHOWN:
@@ -673,10 +1018,47 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         if p == "/api/window":
             mode = "show" if data.get("mode") == "show" else "hide"
+            if mode == "hide":
+                close_all_vnc()
             with OP_LOCK:
                 set_xunlei_window(mode)
             add_log("唤出迅雷画面" if mode == "show" else "最小化隐藏迅雷")
             return self._send_json({"ok": True, "mode": mode})
+        elif p == "/api/vnc-ticket":
+            try:
+                with OP_LOCK:
+                    ensure_xunlei_running()
+                    set_xunlei_window("show")
+                ticket = secrets.token_hex(4)
+                with VNC_LOCK:
+                    VNC_TICKETS[ticket] = time.time() + 30
+                return self._send_json({"ok": True, "ticket": ticket})
+            except Exception as e:
+                return self._send_json({"ok": False, "error": str(e)}, 500)
+        elif p == "/api/scroll":
+            delta = max(-20, min(20, int(data.get("delta", 5))))
+            x = int(data.get("x", 640))
+            y = int(data.get("y", 400))
+            with OP_LOCK:
+                LAST_VIEW_TS = time.time()
+                pve_vminput(["scroll", str(x), str(y), str(delta)], timeout=20)
+            return self._send_json({"ok": True})
+        elif p == "/api/paste":
+            txt = str(data.get("text", ""))
+            if not txt:
+                return self._send_json({"ok": False, "error": "empty"}, 400)
+            b64 = base64.b64encode(txt.encode("utf-8")).decode()
+            with OP_LOCK:
+                LAST_VIEW_TS = time.time()
+                vm_ps(
+                    f"[IO.File]::WriteAllBytes('C:\\ProgramData\\xl-clip.txt', [Convert]::FromBase64String('{b64}'));"
+                    "Start-ScheduledTask -TaskName 'xl-clip';"
+                    "Start-Sleep -Milliseconds 600;",
+                    timeout=20,
+                )
+                pve_vminput(["key", "ctrl-v"], timeout=15)
+            add_log("已粘贴文本到迅雷桌面")
+            return self._send_json({"ok": True})
         elif p == "/api/submit":
             links = extract_links(data.get("text", ""))
             if not links:
