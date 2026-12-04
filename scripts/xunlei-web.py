@@ -347,10 +347,15 @@ HTML_PAGE = r"""<!doctype html>
   .msg.ok { display:block; background:#052e16; border:1px solid #166534; color:#86efac; }
   .msg.err { display:block; background:#451a03; border:1px solid #b45309; color:#fde68a; }
   .hidden { display:none; }
-  .screen-wrap { position:relative; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#000; margin-top:10px; width:100%; aspect-ratio:16/10; }
-  #vncScreen { width:100%; height:100%; overscroll-behavior:contain; touch-action:none; }
+  .screen-wrap { position:relative; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#000; margin-top:10px; width:100%; padding-top:62.5%; }
+  #vncScreen { position:absolute; top:0; left:0; right:0; bottom:0; width:100%; height:100%; overscroll-behavior:contain; touch-action:none; }
+  #compatImg { position:absolute; top:0; left:0; width:100%; height:100%; object-fit:contain; cursor:crosshair; display:none; }
+  #vncCard.pseudo-full { position:fixed; top:0; left:0; right:0; bottom:0; width:100%; height:100%; z-index:9999; margin:0; border-radius:0; border:none; background:#0b1220; display:flex; flex-direction:column; padding:10px; }
+  #vncCard.pseudo-full #screenPanel { flex:1; display:flex; flex-direction:column; min-height:0; }
+  #vncCard.pseudo-full .screen-wrap { flex:1; padding-top:0; height:100%; min-height:200px; }
   #vncCard:fullscreen { background:#0b1220; border:none; border-radius:0; padding:10px; display:flex; flex-direction:column; height:100vh; width:100vw; }
-  #vncCard:fullscreen .screen-wrap { flex:1; aspect-ratio:auto; margin-top:8px; }
+  #vncCard:fullscreen #screenPanel { flex:1; display:flex; flex-direction:column; min-height:0; }
+  #vncCard:fullscreen .screen-wrap { flex:1; padding-top:0; height:100%; margin-top:8px; }
   .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#64748b; margin-right:6px; vertical-align:middle; }
   .dot.on { background:#22c55e; box-shadow:0 0 6px #22c55e; }
   .dot.busy { background:#f59e0b; }
@@ -404,20 +409,22 @@ HTML_PAGE = r"""<!doctype html>
     </div>
     <div id="screenPanel" class="hidden">
       <div class="bar" style="margin-top:10px;">
-        <button class="sec" onclick="toggleFullscreen()">⛶ 全屏操作</button>
-        <button class="sec" onclick="scrollDesktop(-6)">↑ 向上滚</button>
-        <button class="sec" onclick="scrollDesktop(6)">↓ 向下滚</button>
-        <button class="sec" onclick="sendEsc()">按 Esc</button>
+        <button class="sec" onclick="toggleFullscreen()">⛶ 全屏</button>
+        <button class="sec" onclick="scrollDesktop(-6)">↑ 上滚</button>
+        <button class="sec" onclick="scrollDesktop(6)">↓ 下滚</button>
+        <button class="sec" onclick="sendEsc()">Esc</button>
         <button class="sec" onclick="connectVnc()">重连</button>
+        <button id="btnCompat" class="sec" onclick="toggleCompatMode()">切兼容模式</button>
       </div>
       <div class="screen-wrap">
         <div id="vncScreen"></div>
+        <img id="compatImg" alt="兼容模式画面" onclick="onCompatClick(event)">
       </div>
       <div class="paste-row">
-        <input id="pasteInput" type="text" placeholder="输入中文或文字后点发送（自动粘贴到迅雷当前输入框）" onkeydown="if(event.key==='Enter')sendPaste()">
+        <input id="pasteInput" type="text" placeholder="输入中文或文字后点发送（自动粘贴到迅雷当前输入框）" onkeydown="if(event.keyCode===13)sendPaste()">
         <button class="sec" onclick="sendPaste()">发送粘贴</button>
       </div>
-      <div class="hint">电脑端可直接在画面里<b>左键、右键、双击、滚轮、拖拽滚动条、键盘打字</b>（点「全屏操作」更爽）；手机端可用上方「↑/↓滚动」按钮。关闭页面 5 秒或空闲 3 分钟自动隐藏迅雷。</div>
+      <div class="hint">电脑端支持左键/右键/双击/滚轮/拖拽/打字；iPad/手机可用上方「↑/↓ 滚动」和「⛶ 全屏」。若老设备实时流异常，点「切兼容模式」即可。关闭页面 5 秒或空闲 3 分钟自动隐藏迅雷。</div>
     </div>
   </div>
 
@@ -439,11 +446,38 @@ HTML_PAGE = r"""<!doctype html>
   </div>
 </div>
 
+<script src="/novnc-rfb.js"></script>
 <script>
-let screenOpen = false;
-let filesOpen = false;
-let rfb = null;
-let RFBClass = null;
+var screenOpen = false;
+var filesOpen = false;
+var compatMode = false;
+var compatTimer = null;
+var rfb = null;
+var pseudoFull = false;
+
+window.onerror = function(msg){
+  var el = document.getElementById('vncState');
+  if(el) el.textContent = '页面错误: ' + msg;
+};
+
+function apiReq(method, url, bodyObj, cb){
+  var xhr = new XMLHttpRequest();
+  xhr.open(method, url, true);
+  if(bodyObj !== null && bodyObj !== undefined){
+    xhr.setRequestHeader('Content-Type', 'application/json');
+  }
+  xhr.onreadystatechange = function(){
+    if(xhr.readyState !== 4) return;
+    if(xhr.status === 401){ location.reload(); return; }
+    var data = null;
+    try{ data = JSON.parse(xhr.responseText || '{}'); }catch(e){ data = {ok:false, error:'响应解析失败(' + xhr.status + ')'}; }
+    if(cb) cb(null, data, xhr.status);
+  };
+  xhr.onerror = function(){
+    if(cb) cb('网络请求失败', null, 0);
+  };
+  xhr.send(bodyObj !== null && bodyObj !== undefined ? JSON.stringify(bodyObj) : null);
+}
 
 function fmtSize(b){
   if(b>=1073741824) return (b/1073741824).toFixed(2)+' GB';
@@ -453,15 +487,53 @@ function fmtSize(b){
 }
 function setVncState(state, cls){
   document.getElementById('vncState').textContent = state;
-  const dot = document.getElementById('vncDot');
+  var dot = document.getElementById('vncDot');
   dot.className = 'dot' + (cls ? ' ' + cls : '');
 }
-async function ensureRFB(){
-  if(!RFBClass){
-    const mod = await import('/novnc/core/rfb.js');
-    RFBClass = mod.default;
+function stopCompat(){
+  if(compatTimer){ clearInterval(compatTimer); compatTimer = null; }
+  var img = document.getElementById('compatImg');
+  img.style.display = 'none';
+  img.removeAttribute('src');
+}
+function refreshCompat(){
+  if(!screenOpen || !compatMode) return;
+  document.getElementById('compatImg').src = '/api/shot?t=' + Date.now();
+}
+function startCompat(){
+  disconnectVnc();
+  compatMode = true;
+  document.getElementById('btnCompat').textContent = '切实时模式';
+  document.getElementById('vncScreen').style.display = 'none';
+  document.getElementById('compatImg').style.display = 'block';
+  setVncState('兼容模式 · 每2秒刷新', 'on');
+  apiReq('POST', '/api/window', {mode:'show'}, function(){
+    refreshCompat();
+    if(compatTimer) clearInterval(compatTimer);
+    compatTimer = setInterval(refreshCompat, 2000);
+  });
+}
+function toggleCompatMode(){
+  if(compatMode){
+    compatMode = false;
+    stopCompat();
+    document.getElementById('btnCompat').textContent = '切兼容模式';
+    document.getElementById('vncScreen').style.display = 'block';
+    connectVnc();
+  }else{
+    startCompat();
   }
-  return RFBClass;
+}
+function onCompatClick(ev){
+  if(!screenOpen || !compatMode) return;
+  var img = ev.target;
+  var rect = img.getBoundingClientRect();
+  var x = Math.round((ev.clientX - rect.left) / rect.width * 1280);
+  var y = Math.round((ev.clientY - rect.top) / rect.height * 800);
+  setVncState('点击 (' + x + ',' + y + ')...', 'busy');
+  apiReq('POST', '/api/click', {x:x, y:y}, function(){
+    setTimeout(function(){ refreshCompat(); setVncState('兼容模式 · 每2秒刷新', 'on'); }, 450);
+  });
 }
 function disconnectVnc(){
   if(rfb){
@@ -469,126 +541,161 @@ function disconnectVnc(){
     rfb = null;
   }
   document.getElementById('vncScreen').innerHTML = '';
-  setVncState('未连接', '');
+  if(!compatMode) setVncState('未连接', '');
 }
-async function connectVnc(){
+function connectVnc(){
+  if(compatMode){ startCompat(); return; }
   disconnectVnc();
-  setVncState('正在唤出迅雷并建立实时桌面...', 'busy');
-  try{
-    const RFB = await ensureRFB();
-    const r = await fetch('/api/vnc-ticket', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
-    if(r.status === 401){ location.reload(); return; }
-    const d = await r.json();
-    if(!d.ok) throw new Error(d.error || '获取连接令牌失败');
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${proto}//${location.host}/ws/vnc?ticket=${encodeURIComponent(d.ticket)}`;
-    const container = document.getElementById('vncScreen');
-    rfb = new RFB(container, url, { credentials: { password: d.ticket } });
-    rfb.scaleViewport = true;
-    rfb.resizeSession = false;
-    rfb.showDotCursor = false;
-    rfb.qualityLevel = 7;
-    rfb.compressionLevel = 2;
-    rfb.addEventListener('connect', ()=>{
-      setVncState('已连接 · 实时交互中', 'on');
-      try{ rfb.focus(); }catch(e){}
-    });
-    rfb.addEventListener('disconnect', (e)=>{
-      rfb = null;
-      if(screenOpen){
-        setVncState(e.detail && e.detail.clean ? '已断开（可点重连）' : '连接中断（可点重连）', '');
-      }else{
-        setVncState('未连接', '');
-      }
-    });
-  }catch(e){
-    setVncState('连接失败：' + e.message, '');
+  var RFB = (window.NoVNC && window.NoVNC.default) ? window.NoVNC.default : null;
+  if(!RFB || typeof WebSocket === 'undefined'){
+    setVncState('当前老设备不支持实时流，自动切换兼容模式...', 'busy');
+    startCompat();
+    return;
   }
+  setVncState('正在唤出迅雷并连接...', 'busy');
+  apiReq('POST', '/api/vnc-ticket', {}, function(err, d){
+    if(err || !d || !d.ok){
+      setVncState('获取连接失败: ' + (err || (d && d.error) || '未知错误'), '');
+      return;
+    }
+    try{
+      var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      var url = proto + '//' + location.host + '/ws/vnc?ticket=' + encodeURIComponent(d.ticket);
+      var container = document.getElementById('vncScreen');
+      container.style.display = 'block';
+      rfb = new RFB(container, url, { credentials: { password: d.vnc_pass } });
+      rfb.scaleViewport = true;
+      rfb.resizeSession = false;
+      rfb.showDotCursor = false;
+      rfb.qualityLevel = 7;
+      rfb.compressionLevel = 2;
+      rfb.addEventListener('connect', function(){
+        setVncState('已连接 · 实时交互中', 'on');
+        try{ rfb.focus(); }catch(e){}
+      });
+      rfb.addEventListener('disconnect', function(e){
+        rfb = null;
+        if(screenOpen && !compatMode){
+          var clean = e && e.detail && e.detail.clean;
+          setVncState(clean ? '已断开（可点重连）' : '连接中断（可点重连或切兼容模式）', '');
+        }else if(!compatMode){
+          setVncState('未连接', '');
+        }
+      });
+    }catch(e){
+      setVncState('实时连接异常(' + e.message + ')，改用兼容模式', '');
+      startCompat();
+    }
+  });
 }
-async function showScreen(){
+function showScreen(){
   screenOpen = true;
   document.getElementById('screenPanel').classList.remove('hidden');
   document.getElementById('btnShowScreen').classList.add('hidden');
   document.getElementById('btnHideScreen').classList.remove('hidden');
-  await connectVnc();
+  connectVnc();
 }
-async function hideScreen(){
+function hideScreen(){
   screenOpen = false;
-  if(document.fullscreenElement){
-    try{ await document.exitFullscreen(); }catch(e){}
+  if(pseudoFull){
+    pseudoFull = false;
+    document.getElementById('vncCard').classList.remove('pseudo-full');
   }
+  if(document.fullscreenElement && document.exitFullscreen){
+    try{ document.exitFullscreen(); }catch(e){}
+  }
+  stopCompat();
   disconnectVnc();
   document.getElementById('screenPanel').classList.add('hidden');
   document.getElementById('btnShowScreen').classList.remove('hidden');
   document.getElementById('btnHideScreen').classList.add('hidden');
-  await fetch('/api/window', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mode:'hide'})});
-  document.getElementById('statusText').textContent = '已最小化隐藏迅雷';
-  setTimeout(()=>{ document.getElementById('statusText').textContent=''; }, 2000);
+  apiReq('POST', '/api/window', {mode:'hide'}, function(){
+    document.getElementById('statusText').textContent = '已最小化隐藏迅雷';
+    setTimeout(function(){ document.getElementById('statusText').textContent=''; }, 2000);
+  });
 }
 function toggleFullscreen(){
-  const card = document.getElementById('vncCard');
-  if(!document.fullscreenElement){
-    card.requestFullscreen && card.requestFullscreen();
-  }else{
-    document.exitFullscreen && document.exitFullscreen();
+  var card = document.getElementById('vncCard');
+  if(document.fullscreenElement){
+    if(document.exitFullscreen) document.exitFullscreen();
+    return;
   }
+  if(pseudoFull){
+    pseudoFull = false;
+    card.classList.remove('pseudo-full');
+    return;
+  }
+  if(card.requestFullscreen){
+    try{
+      var p = card.requestFullscreen();
+      if(p && p.catch){
+        p.catch(function(){ pseudoFull = true; card.classList.add('pseudo-full'); });
+      }
+      return;
+    }catch(e){}
+  }
+  pseudoFull = true;
+  card.classList.add('pseudo-full');
 }
-async function scrollDesktop(delta){
-  await fetch('/api/scroll', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({delta})});
+function scrollDesktop(delta){
+  apiReq('POST', '/api/scroll', {delta:delta}, function(){
+    if(compatMode) setTimeout(refreshCompat, 350);
+  });
 }
-async function sendPaste(){
-  const inp = document.getElementById('pasteInput');
-  const txt = inp.value;
+function sendPaste(){
+  var inp = document.getElementById('pasteInput');
+  var txt = inp.value;
   if(!txt) return;
-  const r = await fetch('/api/paste', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text:txt})});
-  if(r.status === 401){ location.reload(); return; }
-  const d = await r.json();
-  if(d.ok){
-    inp.value = '';
-    if(rfb) try{ rfb.focus(); }catch(e){}
-  }
+  apiReq('POST', '/api/paste', {text:txt}, function(err, d){
+    if(!err && d && d.ok){
+      inp.value = '';
+      if(rfb) try{ rfb.focus(); }catch(e){}
+      if(compatMode) setTimeout(refreshCompat, 500);
+    }
+  });
 }
-async function submitLinks(){
-  const raw = document.getElementById('urls').value.trim();
+function submitLinks(){
+  var raw = document.getElementById('urls').value.trim();
   if(!raw) return;
-  const btn = document.getElementById('btnSubmit');
-  const box = document.getElementById('msgBox');
-  const st = document.getElementById('statusText');
+  var btn = document.getElementById('btnSubmit');
+  var box = document.getElementById('msgBox');
+  var st = document.getElementById('statusText');
   btn.disabled = true;
   st.textContent = '正在自动唤出、解析并点击立即下载（约 5~20 秒）...';
   box.className = 'msg';
-  try{
-    const r = await fetch('/api/submit', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text:raw, keep_visible:screenOpen})});
-    if(r.status === 401){ location.reload(); return; }
-    const d = await r.json();
+  apiReq('POST', '/api/submit', {text:raw, keep_visible:screenOpen}, function(err, d){
+    btn.disabled = false;
+    st.textContent = '';
+    if(err || !d){
+      box.textContent = '请求失败：' + (err || '未知错误');
+      box.className = 'msg err';
+      return;
+    }
     box.textContent = d.message || d.error || '完成';
     box.className = 'msg ' + (d.ok ? 'ok' : 'err');
     if(d.ok) document.getElementById('urls').value = '';
+    if(compatMode) setTimeout(refreshCompat, 800);
     if(filesOpen) loadFiles();
-  }catch(e){
-    box.textContent = '请求失败：' + e;
-    box.className = 'msg err';
-  }finally{
-    btn.disabled = false;
-    st.textContent = '';
-  }
+  });
 }
-async function sendEsc(){
+function sendEsc(){
   if(rfb){
     try{ rfb.sendKey(0xFF1B); rfb.focus(); return; }catch(e){}
   }
-  await fetch('/api/key', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({key:'esc'})});
+  apiReq('POST', '/api/key', {key:'esc'}, function(){
+    if(compatMode) setTimeout(refreshCompat, 450);
+  });
 }
-async function toggleFiles(){
+function toggleFiles(){
   filesOpen = !filesOpen;
-  const panel = document.getElementById('filesPanel');
-  const btn = document.getElementById('btnToggleFiles');
-  const ref = document.getElementById('btnRefFiles');
+  var panel = document.getElementById('filesPanel');
+  var btn = document.getElementById('btnToggleFiles');
+  var ref = document.getElementById('btnRefFiles');
   if(filesOpen){
     panel.classList.remove('hidden');
     ref.classList.remove('hidden');
     btn.textContent = '收起文件列表';
-    await loadFiles();
+    loadFiles();
   }else{
     panel.classList.add('hidden');
     ref.classList.add('hidden');
@@ -596,26 +703,29 @@ async function toggleFiles(){
     btn.textContent = '展开文件列表';
   }
 }
-async function loadFiles(){
-  const r = await fetch('/api/files');
-  if(r.status === 401){ location.reload(); return; }
-  const d = await r.json();
-  const tb = document.getElementById('fileRows');
-  if(!d.files || !d.files.length){
-    tb.innerHTML = '<tr><td colspan="3" style="color:var(--muted)">暂无文件</td></tr>';
-  }else{
-    tb.innerHTML = d.files.map(f=>{
-      const t = new Date(f.mtime*1000).toLocaleString('zh-CN',{hour12:false});
-      const icon = f.kind==='dir' ? '📁 ' : '🎬 ';
-      return `<tr><td>${icon}${f.name.replace(/</g,'&lt;')}</td><td class="num">${fmtSize(f.size)}</td><td class="num">${t}</td></tr>`;
-    }).join('');
-  }
-  if(d.logs) document.getElementById('logBox').textContent = d.logs.join('\n');
+function loadFiles(){
+  apiReq('GET', '/api/files', null, function(err, d){
+    if(err || !d) return;
+    var tb = document.getElementById('fileRows');
+    if(!d.files || !d.files.length){
+      tb.innerHTML = '<tr><td colspan="3" style="color:var(--muted)">暂无文件</td></tr>';
+    }else{
+      var rows = [];
+      for(var i=0; i<d.files.length; i++){
+        var f = d.files[i];
+        var t = new Date(f.mtime*1000).toLocaleString('zh-CN',{hour12:false});
+        var icon = f.kind==='dir' ? '📁 ' : '🎬 ';
+        rows.push('<tr><td>' + icon + f.name.replace(/</g,'&lt;') + '</td><td class="num">' + fmtSize(f.size) + '</td><td class="num">' + t + '</td></tr>');
+      }
+      tb.innerHTML = rows.join('');
+    }
+    if(d.logs) document.getElementById('logBox').textContent = d.logs.join('\n');
+  });
 }
-window.addEventListener('beforeunload', ()=>{
+window.addEventListener('beforeunload', function(){
   if(screenOpen){
     disconnectVnc();
-    navigator.sendBeacon('/api/hide_beacon');
+    if(navigator.sendBeacon) navigator.sendBeacon('/api/hide_beacon');
   }
 });
 </script>
@@ -799,13 +909,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         global LAST_VIEW_TS, LAST_VNC_CLOSED_TS
         qs = urllib.parse.parse_qs(query_str)
         ticket = (qs.get("ticket") or [""])[0].strip()
-        if not re.match(r"^[0-9a-f]{8}$", ticket):
+        if not re.match(r"^[0-9a-f]{16}$", ticket):
             return self.send_error(403, "Invalid ticket")
         now = time.time()
         with VNC_LOCK:
             exp = VNC_TICKETS.pop(ticket, None)
         if exp is None or exp < now:
             return self.send_error(403, "Ticket expired")
+        vnc_pass = ticket[:8]
 
         ws_key = self.headers.get("Sec-WebSocket-Key", "").strip()
         if not ws_key:
@@ -832,7 +943,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.close_connection = True
 
         proc = subprocess.Popen(
-            ["ssh"] + SSH_OPTS + ["-T", "-e", "none", PVE2, f"LC_PVE_TICKET={ticket} qm vncproxy {VMID}"],
+            ["ssh"] + SSH_OPTS + ["-T", "-e", "none", PVE2, f"LC_PVE_TICKET={vnc_pass} qm vncproxy {VMID}"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -941,14 +1052,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             return self._render_login()
+        if p == "/ws/vnc":
+            # 凭 16 位一次性高熵 ticket 放行，避免老版本 iOS Safari WebSocket 不带 Cookie 导致连不上
+            return self._handle_ws_vnc(parsed.query)
         if not self._is_authed():
             if p == "/":
                 return self._render_login()
             return self._send_json({"ok": False, "error": "unauthorized"}, 401)
         if p == "/":
             self._send_html(HTML_PAGE)
-        elif p == "/ws/vnc":
-            self._handle_ws_vnc(parsed.query)
+        elif p == "/novnc-rfb.js":
+            try:
+                with open("/home/jump/rfb-bundle.js", "rb") as f:
+                    data = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/javascript; charset=utf-8")
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            except OSError:
+                self.send_error(404)
         elif p.startswith("/novnc/"):
             self._serve_novnc_static(p[len("/novnc/"):])
         elif p == "/api/shot":
@@ -1029,10 +1153,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 with OP_LOCK:
                     ensure_xunlei_running()
                     set_xunlei_window("show")
-                ticket = secrets.token_hex(4)
+                ticket = secrets.token_hex(8)
                 with VNC_LOCK:
                     VNC_TICKETS[ticket] = time.time() + 30
-                return self._send_json({"ok": True, "ticket": ticket})
+                return self._send_json({"ok": True, "ticket": ticket, "vnc_pass": ticket[:8]})
             except Exception as e:
                 return self._send_json({"ok": False, "error": str(e)}, 500)
         elif p == "/api/scroll":
