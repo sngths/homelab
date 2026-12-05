@@ -30,7 +30,7 @@ PORT = int(os.environ.get("XUNLEI_WEB_PORT", "8088"))
 AUTH_USER = os.environ.get("XUNLEI_WEB_USER", "tianxing")
 AUTH_PASS = os.environ.get("XUNLEI_WEB_PASS", "")
 AUTO_HIDE_SEC = int(os.environ.get("XUNLEI_AUTO_HIDE_SEC", "180"))
-IDLE_STOP_SEC = int(os.environ.get("XUNLEI_IDLE_STOP_SEC", "900"))
+IDLE_STOP_SEC = int(os.environ.get("XUNLEI_IDLE_STOP_SEC", "1200"))
 NOVNC_DIR = os.environ.get("XUNLEI_NOVNC_DIR", "/usr/share/novnc")
 SESSION_COOKIE = "xl_session"
 SESSION_MAX_AGE = 30 * 86400
@@ -230,38 +230,145 @@ def stop_xunlei():
     LAST_VIEW_TS = 0.0
 
 
-def nas_latest_mtime():
-    r = run_ssh(PVE2, "find /mnt/nas-qb/xunlei -maxdepth 3 -printf '%T@\\n' 2>/dev/null | sort -n | tail -n 1", timeout=15)
+def archive_and_inspect():
+    """在 pve2 上原子巡检：
+    1. 把 /mnt/nas-qb/xunlei 中已完全下载完毕（无 .xltd、且超过 90 秒无写入）的项秒移至「已完成/」（同盘 rename 0 拷贝，物理切断迅雷拿旧文件做种/PCDN）；
+    2. 统计剩余未完成 .xltd 数量；
+    3. 读取 tap209i0 的 tx_bytes（宿主机发往 VM 209 = VM 209 真实下行 RX）。
+    """
+    py = r"""
+import json, os, time
+root = '/mnt/nas-qb/xunlei'
+done_dir = os.path.join(root, '已完成')
+os.makedirs(done_dir, exist_ok=True)
+now = time.time()
+moved = []
+xltd_count = 0
+
+SKIP_EXT = ('.xltd', '.cfg', '.torrent', '.tmp', '.part', '.aria2')
+
+for name in sorted(os.listdir(root)):
+    if name in ('已完成', '.', '..') or name.startswith('.'):
+        continue
+    p = os.path.join(root, name)
     try:
-        return float((r.stdout or "").strip() or "0")
-    except ValueError:
-        return 0.0
+        if os.path.isdir(p):
+            has_xltd = False
+            latest = os.stat(p).st_mtime
+            file_cnt = 0
+            for dp, _, fns in os.walk(p):
+                for fn in fns:
+                    fp = os.path.join(dp, fn)
+                    try:
+                        st = os.stat(fp)
+                        if st.st_mtime > latest:
+                            latest = st.st_mtime
+                    except OSError:
+                        pass
+                    if fn.endswith('.xltd') or fn.endswith('.xltd.cfg'):
+                        has_xltd = True
+                        xltd_count += 1
+                    else:
+                        file_cnt += 1
+            if (not has_xltd) and file_cnt > 0 and (now - latest > 90):
+                dst = os.path.join(done_dir, name)
+                if not os.path.exists(dst):
+                    os.rename(p, dst)
+                    moved.append(name)
+        else:
+            low = name.lower()
+            if low.endswith('.xltd') or low.endswith('.xltd.cfg'):
+                xltd_count += 1
+                continue
+            if any(low.endswith(ext) for ext in SKIP_EXT):
+                continue
+            if os.path.exists(p + '.xltd') or os.path.exists(p + '.bt.xltd'):
+                continue
+            st = os.stat(p)
+            if st.st_size > 0 and (now - st.st_mtime > 90):
+                dst = os.path.join(done_dir, name)
+                if not os.path.exists(dst):
+                    os.rename(p, dst)
+                    moved.append(name)
+    except OSError:
+        pass
+
+rx_bytes = 0
+try:
+    with open('/sys/class/net/tap209i0/statistics/tx_bytes') as f:
+        rx_bytes = int(f.read().strip())
+except OSError:
+    pass
+
+print(json.dumps({'moved': moved, 'xltd_count': xltd_count, 'vm_rx_bytes': rx_bytes}, ensure_ascii=False))
+"""
+    b = base64.b64encode(py.encode()).decode()
+    r = run_ssh(PVE2, f"echo {b} | base64 -d | python3", timeout=25)
+    return json.loads(r.stdout.strip().splitlines()[-1])
 
 
 def idle_stop_watchdog():
-    """后台守护：连续 IDLE_STOP_SEC 秒无 NAS 下载写入且无实时桌面访问时，自动关闭迅雷实现真正 0 上传。"""
+    """后台精准守护（每 60 秒）：
+    1. 自动把已下完的旧文件秒移进「已完成/」物理断粮（防止迅雷拿已下完文件跑 PCDN）；
+    2. 全部 .xltd 已消失（所有任务下完）且距最近用户操作 >= 2 分钟 & 网卡下行 < 50 KB/s → 自动停止迅雷（真正 0 上传）；
+    3. 仍有 .xltd 未完成时，只要真实网卡下行 >= 15 KB/s 绝不停止；仅连续 IDLE_STOP_SEC（默认 20 分钟）下行 < 15 KB/s（彻底断种死链）才停。
+    """
     global LAST_ACTIVE_TS
+    prev_rx = None
+    prev_ts = 0.0
+    stall_sec = 0
+
     while True:
         time.sleep(60)
+        now = time.time()
+        try:
+            info = archive_and_inspect()
+        except Exception:
+            continue
+
+        moved = info.get("moved") or []
+        if moved:
+            add_log(f"已自动移出 {len(moved)} 项至「已完成/」（防后台做种上传）")
+
+        cur_rx = info.get("vm_rx_bytes", 0)
+        rx_kbps = 0.0
+        if prev_rx is not None and prev_ts > 0 and now > prev_ts and cur_rx >= prev_rx:
+            rx_kbps = (cur_rx - prev_rx) / (now - prev_ts) / 1024.0
+        prev_rx, prev_ts = cur_rx, now
+
         if IDLE_STOP_SEC <= 0:
             continue
-        now = time.time()
+
         with VNC_LOCK:
             if len(ACTIVE_VNC_SOCKS) > 0:
                 LAST_ACTIVE_TS = now
+                stall_sec = 0
                 continue
-        if now - LAST_ACTIVE_TS < IDLE_STOP_SEC:
-            continue
+
         if not OP_LOCK.acquire(blocking=False):
             continue
         try:
             if not is_xunlei_running():
+                stall_sec = 0
                 continue
-            latest = nas_latest_mtime()
-            idle_sec = now - max(latest, LAST_ACTIVE_TS)
-            if idle_sec >= IDLE_STOP_SEC:
-                stop_xunlei()
-                add_log(f"连续 {IDLE_STOP_SEC // 60} 分钟无下载写入，已自动停止迅雷（0 上传）")
+
+            xltd_cnt = info.get("xltd_count", 0)
+            if xltd_cnt == 0:
+                # 所有下载任务已 100% 完成
+                if (now - LAST_ACTIVE_TS >= 120) and rx_kbps < 50.0:
+                    stop_xunlei()
+                    stall_sec = 0
+                    add_log("全部下载任务已完成，已自动停止迅雷（0 上传）")
+            else:
+                # 仍有未完成任务：只要真实下载 >= 15 KB/s 就绝不打断
+                if rx_kbps >= 15.0 or (now - LAST_ACTIVE_TS < 180):
+                    stall_sec = 0
+                else:
+                    stall_sec += 60
+                    if stall_sec >= IDLE_STOP_SEC:
+                        stop_xunlei()
+                        stall_sec = 0
+                        add_log(f"剩余 {xltd_cnt} 个任务连续 {IDLE_STOP_SEC // 60} 分钟无下载速率（<{rx_kbps:.1f} KB/s），已自动暂停停止迅雷（0 上传）")
         except Exception:
             pass
         finally:
@@ -345,28 +452,44 @@ def list_nas_files():
     py = r"""
 import json, os
 root = '/mnt/nas-qb/xunlei'
+done_dir = os.path.join(root, '已完成')
 items = []
-if os.path.isdir(root):
-    for name in os.listdir(root):
-        p = os.path.join(root, name)
+
+def scan_dir(base, tag):
+    if not os.path.isdir(base):
+        return
+    for name in os.listdir(base):
+        if name in ('已完成', '.', '..') or name.startswith('.') or name.lower().endswith('.torrent'):
+            continue
+        p = os.path.join(base, name)
         try:
             st = os.stat(p)
+            latest_m = st.st_mtime
             if os.path.isdir(p):
                 total = 0
                 for dp, _, fns in os.walk(p):
                     for fn in fns:
-                        try: total += os.path.getsize(os.path.join(dp, fn))
-                        except OSError: pass
+                        fp = os.path.join(dp, fn)
+                        try:
+                            fst = os.stat(fp)
+                            total += fst.st_size
+                            if fst.st_mtime > latest_m:
+                                latest_m = fst.st_mtime
+                        except OSError:
+                            pass
                 size = total
                 kind = 'dir'
             else:
                 size = st.st_size
                 kind = 'file'
-            items.append({'name': name, 'size': size, 'mtime': int(st.st_mtime), 'kind': kind})
+            items.append({'name': f'[{tag}] {name}', 'size': size, 'mtime': int(latest_m), 'kind': kind})
         except OSError:
             pass
+
+scan_dir(root, '下载中')
+scan_dir(done_dir, '已完成')
 items.sort(key=lambda x: -x['mtime'])
-print(json.dumps(items[:60], ensure_ascii=False))
+print(json.dumps(items[:80], ensure_ascii=False))
 """
     b = base64.b64encode(py.encode()).decode()
     r = run_ssh(PVE2, f"echo {b} | base64 -d | python3", timeout=20)
@@ -430,7 +553,7 @@ HTML_PAGE = r"""<!doctype html>
   <header>
     <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
       <h1>⚡ 远程批量下载投递</h1>
-      <span class="badge">公网上传≤150KB/s · 闲置15分自动停</span>
+      <span class="badge">不限下载 · 下完秒移防做种 · 完成自动0上传</span>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <button class="sec" onclick="hideScreen()">一键隐藏迅雷</button>
