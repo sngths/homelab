@@ -30,6 +30,8 @@
 | 192.168.1.57 | bambu-win（VM 207，pve2） | Windows 11 Enterprise LTSC 2024 拓竹托管机（Bambu Studio v2.9.2.62），见 [services/auto-win.md](services/auto-win.md) |
 | 192.168.1.58 | qbittorrent（CT 208，pve2） | qBittorrent 磁力/BT 下载机 :8080（已停机备用，`onboot=0`），见 [services/qbittorrent.md](services/qbittorrent.md) |
 | 192.168.1.60 | xunlei-win（VM 209，pve2） | Win11 Enterprise LTSC 2024 迅雷下载机（落盘 NAS `backup/nas1/qb-downloads/xunlei`，网页批量投递 http://192.168.1.53:8088），见 [services/xunlei.md](services/xunlei.md) |
+| 192.168.1.61 | side-router（CT 210，pve2） | 旁路由：mihomo TUN，网关和 DNS 指向它的设备走日本节点翻墙，见 [services/side-router.md](services/side-router.md) |
+| 192.168.1.62 | Quest 2 头显 | 静态 IP，网关和 DNS 设为 192.168.1.61 |
 | 192.168.1.117 | DESKTOP-0GE8DG9 | 家里的 Windows 台式机，装了 wsd，是远程操作家里网络的**备用**入口（主入口是 home-jump） |
 | 192.168.1.155 | One-KVM | 网络 KVM（onecloud 刷机），目前接在 pve3 上 |
 | 192.168.1.243 | 小米 AX6000（RA72） | 无线 AP（有线中继模式），接在软路由 `eth1`（2.5G），见 [hardware/README.md](hardware/README.md) |
@@ -48,6 +50,7 @@
 | [services/jellyfin.md](services/jellyfin.md) | Jellyfin 影音服务器 |
 | [services/qbittorrent.md](services/qbittorrent.md) | qBittorrent 磁力 / BT 下载机 |
 | [services/xunlei.md](services/xunlei.md) | 迅雷下载机（VM 209）与网页批量投递面板 |
+| [services/side-router.md](services/side-router.md) | 旁路由（给 Quest 2 等设备翻墙） |
 | [runbooks/](runbooks/) | 远程访问方式、故障处理手册 |
 | [scripts/](scripts/) | 可复用的脚本 |
 

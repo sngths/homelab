@@ -109,7 +109,7 @@
 
 - iStoreOS 22.03.7（OpenWrt），x86_64（Intel Celeron N4100 4 核、16G 内存、4×2.5G Intel `igc` 网卡、120G SSD）。SSH 22 端口，`root` 登录（密码见 credentials.md）。
 - **网络与外网接入**：
-  - 电信 PPPoE 拨号，2026-11-07 实测曾有公网 IPv4（`114.221.84.8`）；**2026-11-23 及 2026-12-02 复查已变为 CGNAT**（`pppoe-wan` 分配 `100.72.90.x`，出口公网 IP `114.221.47.207`），另有公网 IPv6 前缀 `/60`（`240e:3a6:607:1630::/60`）。
+  - 电信 PPPoE 拨号，2026-11-07 实测曾有公网 IPv4（`114.221.84.8`）；**2026-11-23 及 2026-12-02 复查已变为 CGNAT**（`pppoe-wan` 分配 `100.72.90.x`，出口公网 IP `114.221.47.207`；2026-12-05 重启路由器后出口公网 IP 为 `114.221.45.135`），另有公网 IPv6 前缀 `/60`（`240e:3a6:607:1630::/60`）。
   - 2026-12-02 实测家里 CGNAT + 软路由 `fullcone=1` 为 **NAT1（Full Cone 全锥形 NAT）**，公司（`DESKTOP-85IUMOO`，南京电信 NAT4）与家里 UDP 打洞实测 5/5 直通，延迟 3.5~4.9 ms。
   - 带宽约下行 200M、上行 50M。已装但没启用：WireGuard 内核模块、ZeroTier、DDNS 脚本（含 Cloudflare）、DDNSTO。
 - 跳板机没有路由器的 SSH 密钥，目前只能用密码登录。
@@ -165,6 +165,19 @@
   - 服务：`ddns.wg_ipv6`（`cloudflare.com-v4`，`Bearer` API Token，已 `enable` 开机自启），每 5 分钟通过 `/etc/ddns/get_wan_ipv6.sh` 读取 `pppoe-wan` 当前非 deprecated 全局 IPv6，指定 `dns_server=223.5.5.5` 绕开本地 `dnsmasq` 的 `filter_aaaa=1`。日志 `/var/log/ddns/wg_ipv6.log`。
 - 卸载/回滚：`/etc/init.d/wg0 stop && /etc/init.d/wg0 disable && /etc/init.d/ddns stop && /etc/init.d/ddns disable`，删除 `/etc/init.d/wg0`、`/etc/wireguard`、`/etc/ddns`，还原 `/etc/config/{firewall.bak-wg-20261202,ddns.bak-20261202}`。
 
+### 坑：PassWall 访问控制一开，路由器就卡死（2026-12-05，已恢复）
+
+想让 Quest 2 头显（`192.168.1.121`，MAC `2C:26:17:D2:85:9F`）单独走代理连 Meta，在 PassWall 里做了两处修改：主开关 `enabled` 保持 0，打开访问控制 `acl_enable=1`，再加一条只匹配头显 MAC 的规则（TCP 走"日本-优化"，UDP 不代理，dns2socks + 1.1.1.1，`filter_proxy_ipv6=1`）。
+
+- **结果**：PassWall 11 秒就启动完成，日志显示规则已加载（`REDIRECT:11201`），家里其他设备上网和 DNS 都正常；但**路由器本机的服务全部卡死**：LuCI、`/ubus`、SSH（握手超时）、1070/1071 代理。一共试了三次，现象一样，卡死前看到负载 5.7。具体原因没查到。
+- 前两次用 ubus `uci apply` 带 `rollback`，确认请求也被卡住，3 分钟后自动回滚，回滚后马上恢复。第三次用 LuCI 的 `passwall/set_node` 接口提交并重启（不带回滚），卡了约 15 分钟（16:07～16:22）后路由器自己缓过来，跳板机上的守候脚本马上 SSH 进去撤销了修改；随后用户又断电重启了一次。
+- 现在配置和改之前一样（`acl_enable=0`，没有 Quest2 规则）。改之前的完整配置备份在跳板机 `~/backups/router-passwall-uci-20261204.json`（ubus `uci get` 导出的 JSON）。
+- **结论：不要在这台路由器上打开 PassWall 的访问控制。** 要给某台设备单独翻墙，就在那台设备上填 `192.168.1.1:1071` 代理；需要全部流量都翻墙的（比如 Quest 系统更新），用旁路由 CT 210，见 [../services/side-router.md](../services/side-router.md)。
+- 其他踩到的点：
+  - 通过 HTTP `/ubus` 调 `uci commit` 会返回 Access denied，只能用 `uci apply`；
+  - 路由器的 `file read` 也没有权限；
+  - 跳板机没有 sshpass，用密码 SSH 要靠 `SSH_ASKPASS`。
+
 ## 无线 AP — 小米路由器 AX6000（RA72），192.168.1.243
 
 - 型号：小米路由器 AX6000（`xiaomi.router.ra72`，MAC `d4:da:21:53:49:84`，固件 `1.0.122`），摆放在客厅一米多高的机柜顶面。
@@ -194,3 +207,13 @@
 - 坑：**Clash Verge Rev（2.5.10）开 TUN 时会接管 DNS**（网卡 `Meta`，DNS `198.18.0.2`，返回 fake-ip），`*.zczy.ai` 解析成 `198.18.x.x`，不走易有云，域名打不开；用 IP 访问正常。关掉 TUN 后正常（2026-11-19 实测解析到 `172.20.21.146`，curl 能连上）。
 - 已在全局覆写配置 `%APPDATA%\io.github.clash-verge-rev.clash-verge-rev\profiles\Merge.yaml` 加了例外（备份 `Merge.yaml.bak-20261119`）：TUN `route-exclude-address: 172.20.0.0/16`；`zczy.ai`/`zczy.com`/`zczy100.com` 加进 `fake-ip-filter`，并用 `nameserver-policy` 交给路由器 192.168.1.1 解析；`hosts` 里补了 `security-admin.zczy.com`。订阅本身已有 `DOMAIN-SUFFIX,zczy.ai,DIRECT` 规则。
 - 覆写要在 Clash Verge 里重新加载订阅（或重启软件）才生效。**开 TUN 后的效果还没实测**。
+
+### 移动热点（2026-12-05 试过，已放弃）
+
+- 想用热点加 Clash TUN 给 Quest 2 翻墙。台式机有线网口在用，无线网卡 Killer Wi-Fi 6E AX1675x 空着（驱动 23.150.0.4，`Hosted network supported: No`，只能用 Windows「移动热点」）。
+- 改过的地方：
+  - 打开了无线网卡的开关（原来是关的）；
+  - 移动热点名改成 `homelab-vr`，密码见 credentials.md，频段设为「自动」。
+- 频段固定 5GHz 时启动报 `WiFiDeviceOff`，改成自动后能启动。
+- **热点一开，台式机就在 wsd 上掉线**，热点关掉后恢复，试了两次都这样。原因没查（可能和易有云 `easetun` 的路由有关）。移动热点默认开着「节能」，5 分钟没有设备连上会自动关闭。
+- 用户不想冒险，放弃这个办法，改用旁路由 CT 210。热点现在是关的。

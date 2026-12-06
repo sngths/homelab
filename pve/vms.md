@@ -27,6 +27,7 @@
 | **207** | VM | pve2 | **bambu-win** | 8 | 8G | 100G | **Win11 Enterprise LTSC 2024 拓竹托管机（192.168.1.57），开机自启，每日备份**，见 [../services/auto-win.md](../services/auto-win.md) |
 | 208 | LXC | pve2 | qbittorrent | 2 | 2G | 8G | qBittorrent 磁力/BT 下载机（192.168.1.58:8080，2026-12-03 已停机备用，`onboot=0`），见 [../services/qbittorrent.md](../services/qbittorrent.md) |
 | **209** | VM | pve2 | **xunlei-win** | 4 | 4G | 100G | **Win11 Enterprise LTSC 2024 迅雷下载机（192.168.1.60，网页批量投递 :8088），开机自启，每日备份**，见 [../services/xunlei.md](../services/xunlei.md) |
+| **210** | CT | pve2 | **side-router** | 1 | 512M | 4G | 旁路由（192.168.1.61，mihomo TUN，给 Quest 2 翻墙），开机自启，见 [../services/side-router.md](../services/side-router.md) |
 | **900** | Template | pve2 | **win11-ltsc-tpl** | 4 | 4G | 100G | **Win11 Enterprise LTSC 2024 通用托管模板**（关机模板，随时克隆），见 [../services/auto-win.md](../services/auto-win.md) |
 | **201** | VM | pve3 | **pbs** | 2 | 4G | 32G + 2T（NAS） | **备份服务器，开机自启**，见 [../services/pbs.md](../services/pbs.md) |
 
