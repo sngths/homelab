@@ -55,6 +55,8 @@
   加了流量嗅探以后恢复正常。
 - 更新包从 `securecdn-itm1-1.oculus.com` 和 `securecdn.oculus.com` 下载，全是 TCP 443，**没有看到 UDP**。头显还会频繁请求 `graph.facebook.com`、`graph.oculus.com`，每分钟上传好几 MB。
 - 实测 3 分钟下了约 1.8GB（约 10MB/s），但头显进度条一直不动，重启后又从头下。之后某次突然开始正常显示进度。具体原因不清楚，可能是之前连接失败太多，把下载任务卡住了。
+- 更新完成后用 adb 查到（2026-12-06）：Horizon OS 版本 `210`（`ro.vros.build.version`，系统界面 `com.oculus.systemux` 为 `210.0.0.163.904`），底层 Android 14（`UP1A.231005.007.A1`）；序列号 `1WMHH835FS0491`；`/data` 共 53G，可用 29G。
+- USB 调试：开发者模式已开；MacBook（`tianxingdeMacBook-Pro.local`，brew 装的 adb）2026-12-06 在头显里点了「始终允许」，`adb devices` 显示 `device`。之前一直是 `unauthorized`，头显里也找不到授权弹窗；系统更新后在 Mac 上重启 adb 服务、重新连接，弹窗才出现，具体原因不清楚。
 
 ## 设备怎么用
 
