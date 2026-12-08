@@ -140,6 +140,7 @@ def generate_daily_summary(day=None, use_ai=None):
 def camera_worker(stream):
     prev_gray = None
     last_trigger_ts = 0.0
+    fail_streak = 0
     while True:
         with config.CFG_LOCK:
             global_enabled = bool(config.CFG.get("enabled", True))
@@ -158,6 +159,7 @@ def camera_worker(stream):
         if (not global_enabled) or (not room_enabled) or (stream not in avail):
             config.set_cam_rt(stream, last_frame_ok=False)
             prev_gray = None
+            fail_streak = 0
             time.sleep(3.0)
             continue
 
@@ -167,14 +169,24 @@ def camera_worker(stream):
             diff_pct = video.calc_diff_pct(prev_gray, gray) if prev_gray is not None else 0.0
             prev_gray = gray
             now = time.time()
-            config.set_cam_rt(stream, last_diff_pct=round(diff_pct, 2), last_poll_ts=now, last_frame_ok=True)
+            fail_streak = 0
+            config.set_latest_frame(stream, jpg, now)
+            # 取帧成功后立即清除旧的取帧报错，避免偶发断流重连后红灯常驻
+            cur_rt = config.get_cam_rt(stream)
+            upd = {"last_diff_pct": round(diff_pct, 2), "last_poll_ts": now, "last_frame_ok": True}
+            if str(cur_rt.get("last_error", "")).startswith("取帧失败"):
+                upd["last_error"] = ""
+            config.set_cam_rt(stream, **upd)
 
             if diff_pct >= motion_pct and (now - last_trigger_ts >= cooldown_sec):
                 last_trigger_ts = now
                 run_analysis(stream, jpg, "motion", diff_pct)
         except Exception as e:
-            config.set_cam_rt(stream, last_frame_ok=False, last_error=f"取帧失败: {e}")
-            time.sleep(5.0)
+            fail_streak += 1
+            # 连续失败 2 次才在界面显红报错，过滤小米 MISS 偶发单次重连抖动
+            if fail_streak >= 2:
+                config.set_cam_rt(stream, last_frame_ok=False, last_error=f"取帧失败: {e}")
+            time.sleep(4.0)
             continue
 
         time.sleep(poll_sec)

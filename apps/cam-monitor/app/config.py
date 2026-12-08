@@ -3,6 +3,7 @@ import copy
 import json
 import os
 import threading
+import time
 
 PORT = int(os.environ.get("CAM_WEB_PORT", "8089"))
 AUTH_USER = os.environ.get("CAM_WEB_USER", "tianxing")
@@ -165,7 +166,24 @@ API_SEM = threading.Semaphore(2)
 RUNTIME = {
     "available_streams": [],
     "cams": {},
+    "latest_frames": {},  # stream -> (ts, jpg_bytes)
 }
+
+
+def set_latest_frame(stream, jpg_bytes, ts):
+    with RT_LOCK:
+        RUNTIME["latest_frames"][stream] = (ts, jpg_bytes)
+
+
+def get_latest_frame(stream, max_age_sec=8.0):
+    with RT_LOCK:
+        item = RUNTIME["latest_frames"].get(stream)
+    if not item:
+        return None
+    ts, data = item
+    if (time.time() - ts) <= max_age_sec:
+        return data
+    return None
 
 
 def ensure_dirs():

@@ -145,7 +145,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if isinstance(ch.get("wecom"), dict) and ch["wecom"].get("webhook"):
                 ch["wecom"]["webhook"] = "***"
             with config.RT_LOCK:
-                rt_copy = copy.deepcopy(config.RUNTIME)
+                rt_copy = {
+                    "available_streams": list(config.RUNTIME["available_streams"]),
+                    "cams": copy.deepcopy(config.RUNTIME["cams"]),
+                }
             self._send_json(
                 {
                     "ok": True,
@@ -215,8 +218,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 with config.CFG_LOCK:
                     rooms = list((config.CFG.get("rooms") or {}).keys())
                 stream = rooms[0] if rooms else "cam2"
+            # 优先复用后台线程刚抓到的最新帧（8秒内），避免与监控线程并发争抢小米 MISS 通道
+            cached = config.get_latest_frame(stream, max_age_sec=8.0)
+            if cached:
+                self._send(200, "image/jpeg", cached)
+                return
             try:
                 jpg = video.fetch_frame_jpeg(stream, timeout=12)
+                config.set_latest_frame(stream, jpg, time.time())
                 self._send(200, "image/jpeg", jpg)
             except Exception as e:
                 self._send_json({"ok": False, "error": str(e)}, 502)

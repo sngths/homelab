@@ -8,6 +8,7 @@ var activeFilter = 'all';
 var allEvents = [];
 var openEditors = {};
 var openPreviews = {};
+var renderedCamKeySig = '';
 
 var ACT_MAP = {
   empty: '无人',
@@ -123,7 +124,21 @@ function syncDaySelects(days) {
   evSel.innerHTML = html2;
 }
 
-function renderCamCards(avail, camsRt) {
+function refreshPreviewImg(stream) {
+  if (!openPreviews[stream]) return;
+  var img = document.getElementById('prevImg_' + stream);
+  if (!img) return;
+  // 离屏预加载，加载成功后再无缝替换，避免画面闪烁或消失
+  var pre = new Image();
+  pre.onload = function () {
+    if (openPreviews[stream]) {
+      img.src = pre.src;
+    }
+  };
+  pre.src = '/api/frame?stream=' + encodeURIComponent(stream) + '&t=' + Date.now();
+}
+
+function renderCamCards(avail, camsRt, forceRebuild) {
   var rooms = (curCfg && curCfg.rooms) ? curCfg.rooms : {};
   var keys = [];
   for (var k in rooms) { keys.push(k); }
@@ -131,10 +146,39 @@ function renderCamCards(avail, camsRt) {
     if (keys.indexOf(avail[i]) === -1) keys.push(avail[i]);
   }
   if (!keys.length) {
+    renderedCamKeySig = '';
     document.getElementById('camGrid').innerHTML = '<div class="empty">暂未检测到 go2rtc 摄像头流</div>';
     return;
   }
 
+  var sig = keys.join(',');
+  // 如果摄像头列表没变且不强制重建，就地更新状态点与文字，绝不销毁正在显示的预览图与编辑框
+  if (!forceRebuild && sig === renderedCamKeySig && document.getElementById('camMeta_' + keys[0])) {
+    for (var u = 0; u < keys.length; u++) {
+      var us = keys[u];
+      var urcfg = rooms[us] || { label: us, preset: 'general', enabled: true, motion_pct: 2.5, cooldown_sec: 20, questions: {} };
+      var urt = camsRt[us] || {};
+      var uonline = avail.indexOf(us) !== -1;
+      var udotCls = 'dot ' + (uonline ? (urt.last_error ? 'err' : 'ok') : '');
+      var ustTxt = !uonline ? '离线' : (!urcfg.enabled || !curCfg.enabled ? '已暂停' : (urt.analyzing ? 'AI 判断中...' : '实时监控中 · 变动 ' + (urt.last_diff_pct || 0) + '%'));
+      if (urt.last_error) ustTxt += ' · ' + urt.last_error;
+      var upreName = curPresets[urcfg.preset] || urcfg.preset || '自定义';
+      var uqCnt = 0;
+      if (urcfg.questions) { for (var uqk in urcfg.questions) uqCnt++; }
+
+      var dotEl = document.getElementById('camDot_' + us);
+      var metaEl = document.getElementById('camMeta_' + us);
+      var chkEl = document.getElementById('camChk_' + us);
+      var lblEl = document.getElementById('camTitle_' + us);
+      if (dotEl) dotEl.className = udotCls;
+      if (metaEl) metaEl.innerHTML = esc(ustTxt) + '<br>模板: ' + esc(upreName) + '（' + uqCnt + ' 项判断）· 灵敏度 ' + urcfg.motion_pct + '% · 冷却 ' + urcfg.cooldown_sec + 's';
+      if (chkEl) chkEl.checked = !!urcfg.enabled;
+      if (lblEl) lblEl.innerHTML = esc(urcfg.label || us);
+    }
+    return;
+  }
+
+  renderedCamKeySig = sig;
   var html = '';
   var filterHtml = '';
   for (var j = 0; j < keys.length; j++) {
@@ -159,17 +203,17 @@ function renderCamCards(avail, camsRt) {
 
     html += '<div class="cam-box">'
       + '<div class="cam-head">'
-      + '<div class="cam-name"><span class="dot ' + dotCls + '"></span>' + esc(rcfg.label || s) + ' <span style="font-size:12px;color:#64748b;font-weight:400">(' + esc(s) + ')</span></div>'
-      + '<label style="font-size:12px;color:#cbd5e1;cursor:pointer"><input type="checkbox" ' + (rcfg.enabled ? 'checked' : '') + ' onchange="toggleRoom(\'' + esc(s) + '\',this.checked)"> 启用</label>'
+      + '<div class="cam-name"><span id="camDot_' + esc(s) + '" class="dot ' + dotCls + '"></span><span id="camTitle_' + esc(s) + '">' + esc(rcfg.label || s) + '</span> <span style="font-size:12px;color:#64748b;font-weight:400">(' + esc(s) + ')</span></div>'
+      + '<label style="font-size:12px;color:#cbd5e1;cursor:pointer"><input id="camChk_' + esc(s) + '" type="checkbox" ' + (rcfg.enabled ? 'checked' : '') + ' onchange="toggleRoom(\'' + esc(s) + '\',this.checked)"> 启用</label>'
       + '</div>'
-      + '<div class="cam-meta">' + esc(stTxt) + '<br>模板: ' + esc(presetName) + '（' + qCount + ' 项判断）· 灵敏度 ' + rcfg.motion_pct + '% · 冷却 ' + rcfg.cooldown_sec + 's</div>'
+      + '<div id="camMeta_' + esc(s) + '" class="cam-meta">' + esc(stTxt) + '<br>模板: ' + esc(presetName) + '（' + qCount + ' 项判断）· 灵敏度 ' + rcfg.motion_pct + '% · 冷却 ' + rcfg.cooldown_sec + 's</div>'
       + '<div class="cam-actions">'
       + '<button class="btn primary sm" onclick="analyzeNow(\'' + esc(s) + '\',this)">立即抓拍</button>'
-      + '<button class="btn sm" onclick="togglePreview(\'' + esc(s) + '\')">' + (prevOpen ? '收起画面' : '预览实时帧') + '</button>'
-      + '<button class="btn sm" onclick="toggleRoomEditor(\'' + esc(s) + '\')">' + (editorOpen ? '收起规则' : '⚙️ 分房规则') + '</button>'
+      + '<button id="prevBtn_' + esc(s) + '" class="btn sm" onclick="togglePreview(\'' + esc(s) + '\')">' + (prevOpen ? '收起画面' : '预览实时帧') + '</button>'
+      + '<button id="editBtn_' + esc(s) + '" class="btn sm" onclick="toggleRoomEditor(\'' + esc(s) + '\')">' + (editorOpen ? '收起规则' : '⚙️ 分房规则') + '</button>'
       + '</div>'
       + '<div class="cam-preview" id="prev_' + esc(s) + '" style="display:' + (prevOpen ? 'block' : 'none') + '">'
-      + '<img id="prevImg_' + esc(s) + '" src="' + (prevOpen ? '/api/frame?stream=' + encodeURIComponent(s) + '&t=' + Date.now() : '') + '" alt="实时画面">'
+      + '<img id="prevImg_' + esc(s) + '" alt="实时画面">'
       + '</div>'
       + '<div class="room-editor" id="edit_' + esc(s) + '" style="display:' + (editorOpen ? 'block' : 'none') + '">'
       + '<div class="row" style="margin-bottom:6px">'
@@ -192,6 +236,9 @@ function renderCamCards(avail, camsRt) {
   }
   document.getElementById('camGrid').innerHTML = html;
   document.getElementById('camFilterBtns').innerHTML = filterHtml;
+  for (var p = 0; p < keys.length; p++) {
+    if (openPreviews[keys[p]]) refreshPreviewImg(keys[p]);
+  }
 }
 
 function loadStatus() {
@@ -268,22 +315,25 @@ function togglePreview(stream) {
   openPreviews[stream] = !openPreviews[stream];
   var box = document.getElementById('prev_' + stream);
   var img = document.getElementById('prevImg_' + stream);
+  var btn = document.getElementById('prevBtn_' + stream);
+  if (btn) btn.innerHTML = openPreviews[stream] ? '收起画面' : '预览实时帧';
   if (box && img) {
     if (openPreviews[stream]) {
-      img.src = '/api/frame?stream=' + encodeURIComponent(stream) + '&t=' + Date.now();
       box.style.display = 'block';
+      refreshPreviewImg(stream);
     } else {
       box.style.display = 'none';
       img.removeAttribute('src');
     }
   }
-  loadStatus();
 }
 
 function toggleRoomEditor(stream) {
   openEditors[stream] = !openEditors[stream];
   var el = document.getElementById('edit_' + stream);
+  var btn = document.getElementById('editBtn_' + stream);
   if (el) el.style.display = openEditors[stream] ? 'block' : 'none';
+  if (btn) btn.innerHTML = openEditors[stream] ? '收起规则' : '⚙️ 分房规则';
 }
 
 function applyRoomPreset(stream) {
@@ -293,6 +343,7 @@ function applyRoomPreset(stream) {
   api('POST', '/api/config', { room_update: { stream: stream, apply_preset: sel.value } }, function (st, d) {
     if (st === 200 && d && d.ok) {
       showMsg(getRoomLabel(stream) + ' 已套用模板', false);
+      renderedCamKeySig = '';
       loadStatus();
     } else {
       showMsg('套用失败: ' + ((d && d.error) || st), true);
@@ -318,6 +369,7 @@ function saveRoomCfg(stream) {
     if (st === 200 && d && d.ok) {
       showMsg('已保存「' + ru.label + '」分房规则', false);
       openEditors[stream] = false;
+      renderedCamKeySig = '';
       loadStatus();
     } else {
       showMsg('保存失败: ' + ((d && d.error) || st), true);
@@ -625,3 +677,9 @@ loadStatus();
 setInterval(function () {
   if (activeTab === 'overview') loadStatus();
 }, 6000);
+setInterval(function () {
+  if (activeTab !== 'overview') return;
+  for (var s in openPreviews) {
+    if (openPreviews[s]) refreshPreviewImg(s);
+  }
+}, 3000);
