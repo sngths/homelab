@@ -78,8 +78,8 @@ DEFAULT_QUESTIONS = {
 }
 
 DEFAULT_LABELS = {
-    "living_room": "餐厅/冰箱",
-    "cam2": "客厅",
+    "living_room": "客厅",
+    "cam2": "主卧",
 }
 
 DEFAULT_CFG = {
@@ -705,8 +705,8 @@ HTML_PAGE = r"""<!doctype html>
       <div class="bar">
         <strong>事件时间轴日志</strong>
         <button id="fltAll" class="sec active" onclick="setFilter('all')">全部</button>
-        <button id="fltLiving" class="sec" onclick="setFilter('living_room')">餐厅/冰箱</button>
-        <button id="fltCam2" class="sec" onclick="setFilter('cam2')">客厅</button>
+        <button id="fltLiving" class="sec" onclick="setFilter('living_room')">客厅</button>
+        <button id="fltCam2" class="sec" onclick="setFilter('cam2')">主卧</button>
         <button id="fltAlone" class="sec" onclick="setFilter('alone')">仅看宝宝独自</button>
         <button id="fltAlert" class="sec" onclick="setFilter('alert')">仅看安全告警</button>
       </div>
