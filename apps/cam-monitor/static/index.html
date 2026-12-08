@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>家庭看护 AI 实时监控</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <div class="title">📷 家庭看护 AI 监控平台</div>
+      <div class="sub">分房规则（客厅 / 主卧）· 24h 语义时间线 · 每日看护总结 · 静止画面 0 Token</div>
+    </div>
+    <div class="row">
+      <button id="btnToggle" class="btn green" onclick="toggleEnable()">暂停全部监控</button>
+      <a class="btn" href="/logout">退出</a>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button id="tabBtnOverview" class="tab-btn active" onclick="switchTab('overview')">实时监控 &amp; 分房规则</button>
+    <button id="tabBtnTimeline" class="tab-btn" onclick="switchTab('timeline')">📅 时间线 &amp; 每日总结</button>
+    <button id="tabBtnEvents" class="tab-btn" onclick="switchTab('events')">📋 原始事件明细</button>
+  </div>
+
+  <!-- Tab 1: 实时监控 & 分房规则 -->
+  <div id="tabOverview" class="tab-pane active">
+    <div class="card">
+      <div id="camGrid" class="cam-grid">
+        <div class="empty">正在连接摄像头流...</div>
+      </div>
+
+      <div class="row" style="margin-top:10px;padding-top:10px;border-top:1px solid #1e293b">
+        <label class="field">全局日上限: <input id="inLimit" type="number" min="10" max="50000" value="5000"></label>
+        <label class="field">清晰度:
+          <select id="inRes">
+            <option value="low">low (~66t/帧)</option>
+            <option value="medium">medium</option>
+            <option value="high">high</option>
+          </select>
+        </label>
+        <label class="field">自动日报时间: <input id="inSummaryHour" type="text" style="width:68px" value="20:30"></label>
+        <label class="field"><input id="inSummaryAi" type="checkbox" checked> 启用 AI 润色日报</label>
+        <button class="btn primary sm" onclick="saveGlobalCfg()">保存全局参数</button>
+      </div>
+      <div id="msgBox" class="msg"></div>
+
+      <div class="grid">
+        <div class="stat"><div class="k">今日总调用 / 日上限</div><div id="stCalls" class="v">0 / 5000</div></div>
+        <div class="stat"><div class="k">各房间今日调用</div><div id="stByCam" class="v sm">--</div></div>
+        <div class="stat"><div class="k">今日 Token（输出=0）</div><div id="stTok" class="v">0</div></div>
+        <div class="stat"><div class="k">平均判断耗时</div><div id="stMs" class="v">--</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab 2: 24小时时间线 & 每日总结 -->
+  <div id="tabTimeline" class="tab-pane">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <div class="row">
+          <strong style="font-size:15px">📅 日期选择</strong>
+          <select id="selDay" onchange="onDayChange()" style="background:#0f172a;color:#fff;border:1px solid #334155;border-radius:6px;padding:6px 10px;font-size:13px"></select>
+          <button class="btn sm" onclick="loadTimelineAndSummary()">刷新</button>
+        </div>
+        <div class="row">
+          <button id="btnGenSummary" class="btn primary sm" onclick="generateSummaryNow()">✨ 立即生成/刷新今日日报</button>
+        </div>
+      </div>
+
+      <div class="grid" style="margin-bottom:14px">
+        <div class="stat"><div class="k">主卧估算睡眠</div><div id="kpiSleep" class="v">--</div></div>
+        <div class="stat"><div class="k">大人陪护累计</div><div id="kpiAccomp" class="v">--</div></div>
+        <div class="stat warn"><div class="k">宝宝独自（次 / 最长）</div><div id="kpiAlone" class="v">--</div></div>
+        <div class="stat alert"><div class="k">安全 / 床沿告警</div><div id="kpiAlert" class="v">--</div></div>
+      </div>
+
+      <div style="margin-bottom:14px">
+        <div style="font-size:14px;font-weight:700;margin-bottom:6px">📝 当日看护日报</div>
+        <div id="summaryBox" class="summary-box">加载中...</div>
+        <div id="summaryMeta" class="summary-meta"></div>
+      </div>
+
+      <div style="font-size:14px;font-weight:700;margin-bottom:4px">🕒 分房 24 小时语义时间轴</div>
+      <div id="tlLegend" class="tl-legend"></div>
+      <div id="tlBars"><div class="empty">加载时间轴...</div></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <strong style="font-size:15px">🗂️ 合并活动时间段（点开查看快照）</strong>
+        <span id="segCountHint" style="font-size:12px;color:#94a3b8"></span>
+      </div>
+      <div id="segList"><div class="empty">暂无活动时间段</div></div>
+    </div>
+  </div>
+
+  <!-- Tab 3: 原始事件明细 -->
+  <div id="tabEvents" class="tab-pane">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <div class="filter-bar" id="filterBar">
+          <strong style="font-size:15px;margin-right:4px">事件明细</strong>
+          <select id="evDaySel" onchange="loadEvents()" style="background:#0f172a;color:#fff;border:1px solid #334155;border-radius:6px;padding:4px 8px;font-size:12px">
+            <option value="">全部日期</option>
+          </select>
+          <button class="fbtn active" data-f="all" onclick="setFilter('all')">全部</button>
+          <span id="camFilterBtns" class="row" style="gap:6px"></span>
+          <button class="fbtn" data-f="alone" onclick="setFilter('alone')">仅看宝宝独自</button>
+          <button class="fbtn" data-f="alert" onclick="setFilter('alert')">仅看安全/床沿告警</button>
+        </div>
+        <div class="row">
+          <button class="btn sm" onclick="loadEvents()">刷新</button>
+          <button class="btn red sm" onclick="clearEvents()">清空全部日志</button>
+        </div>
+      </div>
+      <div id="evList"><div class="empty">暂无记录</div></div>
+    </div>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
