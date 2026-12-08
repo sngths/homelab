@@ -335,27 +335,46 @@ def call_gemini_decision(media_bytes, mime_type, media_type, questions, resoluti
         ],
         "questions": questions,
     }
-    handlers = []
-    if GEMINI_PROXY:
-        handlers.append(urllib.request.ProxyHandler({"https": GEMINI_PROXY, "http": GEMINI_PROXY}))
-    opener = urllib.request.build_opener(*handlers)
-    req = urllib.request.Request(
-        "https://generativelanguage.googleapis.com/v1beta/decisions",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "x-goog-api-key": GEMINI_API_KEY,
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
-    t0 = time.time()
-    try:
-        with opener.open(req, timeout=30) as resp:
-            body = json.loads(resp.read().decode("utf-8", "ignore"))
-    except urllib.error.HTTPError as e:
-        err_txt = e.read().decode("utf-8", "ignore")[:300]
-        raise RuntimeError(f"Gemini API HTTP {e.code}: {err_txt}")
-    latency_ms = int((time.time() - t0) * 1000)
+    last_err = None
+    body = None
+    latency_ms = 0
+    for attempt in range(3):
+        handlers = []
+        if GEMINI_PROXY:
+            handlers.append(urllib.request.ProxyHandler({"https": GEMINI_PROXY, "http": GEMINI_PROXY}))
+        opener = urllib.request.build_opener(*handlers)
+        req = urllib.request.Request(
+            "https://generativelanguage.googleapis.com/v1beta/decisions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "x-goog-api-key": GEMINI_API_KEY,
+                "Content-Type": "application/json",
+                "Connection": "close",
+            },
+            method="POST",
+        )
+        t0 = time.time()
+        try:
+            with opener.open(req, timeout=30) as resp:
+                body = json.loads(resp.read().decode("utf-8", "ignore"))
+                latency_ms = int((time.time() - t0) * 1000)
+                break
+        except urllib.error.HTTPError as e:
+            err_txt = e.read().decode("utf-8", "ignore")[:300]
+            last_err = RuntimeError(f"Gemini API HTTP {e.code}: {err_txt}")
+            # 机场美区节点偶发出口 IPv6/池抖动导致地区误判或 5xx 时，换新连接自动重试
+            if attempt < 2 and (e.code >= 500 or "location is not supported" in err_txt.lower()):
+                time.sleep(1.0)
+                continue
+            raise last_err
+        except Exception as e:
+            last_err = e
+            if attempt < 2:
+                time.sleep(1.0)
+                continue
+            raise
+    if body is None:
+        raise last_err or RuntimeError("Gemini API 调用失败")
     usage = body.get("usage") or {}
     total_tokens = int(usage.get("total_tokens") or 0)
     img_tokens = 0
