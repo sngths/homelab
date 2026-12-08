@@ -73,18 +73,18 @@ DEFAULT_QUESTIONS = {
     },
     "safety_alert": {
         "type": "noul",
-        "instructions": "Is there any safety concern for a toddler or elderly person, such as a toddler climbing furniture/tables, approaching hazards or entering the kitchen alone, anyone falling to the floor, or visible smoke/fire?",
+        "instructions": "Is there any safety concern for a toddler or elderly person, such as a toddler climbing near the edge of a bed/furniture/table with fall risk, approaching hazards or entering the kitchen alone, anyone falling to the floor, or visible smoke/fire?",
     },
 }
 
 DEFAULT_LABELS = {
-    "living_room": "客厅",
-    "cam2": "主卧",
+    "cam2": "客厅",
+    "living_room": "主卧",
 }
 
 DEFAULT_CFG = {
     "enabled": True,
-    "streams": ["living_room", "cam2"],
+    "streams": ["cam2", "living_room"],
     "labels": DEFAULT_LABELS,
     "poll_sec": 3.0,
     "motion_pct": 2.5,
@@ -705,8 +705,8 @@ HTML_PAGE = r"""<!doctype html>
       <div class="bar">
         <strong>事件时间轴日志</strong>
         <button id="fltAll" class="sec active" onclick="setFilter('all')">全部</button>
-        <button id="fltLiving" class="sec" onclick="setFilter('living_room')">客厅</button>
-        <button id="fltCam2" class="sec" onclick="setFilter('cam2')">主卧</button>
+        <button id="fltCam2" class="sec" onclick="setFilter('cam2')">客厅</button>
+        <button id="fltLiving" class="sec" onclick="setFilter('living_room')">主卧</button>
         <button id="fltAlone" class="sec" onclick="setFilter('alone')">仅看宝宝独自</button>
         <button id="fltAlert" class="sec" onclick="setFilter('alert')">仅看安全告警</button>
       </div>
