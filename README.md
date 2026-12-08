@@ -4,7 +4,7 @@
 
 > 账号密码见 [credentials.md](credentials.md)（明文，**仓库必须保持私有**）。
 
-最后更新：2026-12-03
+最后更新：2026-12-08
 
 ## 网络
 
@@ -21,7 +21,7 @@
 | 192.168.1.3 | pve3 | PVE 节点，旧 Intel 小主机（2026-11-01 从坏掉的 M5 换过来） |
 | 192.168.1.4 | pve4 | PVE 节点，GMKtec NucBox M5 |
 | 192.168.1.40 | nas | 群晖 NAS，NFS 共享给 PVE 存备份 |
-| 192.168.1.50 | dokploy（VM 200） | Docker 部署平台，Dokploy 面板 :3000 |
+| 192.168.1.50 | dokploy（VM 200） | Docker 部署平台，Dokploy 面板 :3000；托管家庭看护 AI 监控面板 :8089 |
 | 192.168.1.51 | pbs（VM 201） | Proxmox Backup Server，网页 :8007 |
 | 192.168.1.53 | home-jump（CT 203，pve2） | 跳板机：wsd + ssh，Claude 从外面进家里网络的入口，见 [services/home-jump.md](services/home-jump.md) |
 | 192.168.1.54 | jellyfin（CT 204，pve2） | Jellyfin 影音服务器 :8096，见 [services/jellyfin.md](services/jellyfin.md) |
@@ -51,7 +51,8 @@
 | [services/qbittorrent.md](services/qbittorrent.md) | qBittorrent 磁力 / BT 下载机 |
 | [services/xunlei.md](services/xunlei.md) | 迅雷下载机（VM 209）与网页批量投递面板 |
 | [services/side-router.md](services/side-router.md) | 旁路由（给 Quest 2 等设备翻墙） |
-| [services/cam-monitor.md](services/cam-monitor.md) | 客厅实时监控 AI 事件日志（go2rtc + Gemini Decision 1） |
+| [services/cam-monitor.md](services/cam-monitor.md) | 家庭看护 AI 实时监控平台（Dokploy + go2rtc + Gemini Decision 1 + 时间线/日报） |
+| [apps/cam-monitor/](apps/cam-monitor/) | 家庭看护 AI 监控应用源码与 Docker Compose（由家里 Dokploy Git 拉取部署） |
 | [runbooks/](runbooks/) | 远程访问方式、故障处理手册 |
 | [scripts/](scripts/) | 可复用的脚本 |
 

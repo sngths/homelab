@@ -24,7 +24,7 @@ services:
       CAM_WEB_PASS: ${CAM_WEB_PASS}
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       GEMINI_PROXY: ${GEMINI_PROXY:-http://192.168.1.1:1073}
-      GEMINI_SUMMARY_MODEL: ${GEMINI_SUMMARY_MODEL:-gemini-2.5-flash}
+      GEMINI_SUMMARY_MODEL: ${GEMINI_SUMMARY_MODEL:-gemini-3-flash-preview}
       GO2RTC_URL: http://127.0.0.1:1984
       CAM_DATA_DIR: /data
     volumes:

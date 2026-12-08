@@ -25,7 +25,7 @@
 | qBittorrent WebUI | http://192.168.1.58:8080 | `admin` | `Z9cS7oyaNDgmzf` | 2026-12-03 建，中文界面，下载落盘 NAS `backup/nas1/qb-downloads` |
 | VM 209 xunlei-win（Win11 LTSC） | 192.168.1.60（远程桌面 / SSH / PVE 控制台） | `auto` | `6Xy55Wj0CWAa1` | 管理员，开机自动登录。2026-12-03 由 VM 900 克隆，装官方 PC 迅雷，开机后自动最小化隐藏 |
 | 迅雷网页批量投递面板 | http://192.168.1.53:8088 | `tianxing` | `8887387466` | 2026-12-04 升级为网页表单登录 + 30 天 Cookie 记住登录（兼容 Basic Auth，配置存于 home-jump `/etc/xunlei-web.env`），默认隐藏画面和文件列表 |
-| 客厅监控 AI 事件日志面板 | http://192.168.1.53:8089 | `tianxing` | `8887387466` | 2026-12-08 新建，网页表单登录 + 30 天 Cookie，配 `go2rtc` (`:1984`)，配置与 Gemini Key 存于 home-jump `/etc/cam-monitor.env` |
+| 家庭看护 AI 实时监控面板 | http://192.168.1.50:8089 | `tianxing` | `8887387466` | 2026-12-08 迁移至 VM 200 Dokploy（项目 `home-care`），30 天表单 Cookie 登录，`go2rtc` 仅监听 `127.0.0.1:1984`，API Key 等环境变量存于 Dokploy 面板 |
 | CT 204 jellyfin（系统） | 192.168.1.54（SSH / `pct enter 204`） | `root` | `xfS0933mpbe5` | 也可用 PVE 的密钥登录 |
 | Jellyfin 网页 | http://192.168.1.54:8096 | `tianxing` | `pbnlLDcxK7oMD2` | 管理员，2026-11-03 建 |
 | CT 203 home-jump（跳板） | 192.168.1.53 | `root`；wsd 跑在普通用户 `jump` 下 | `h5EOr87uMJMt` | root 也可用 PVE 的密钥登录；`jump` 用户有自己的 SSH 密钥 `jump@homelab`（`/home/jump/.ssh/id_ed25519`） |
