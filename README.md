@@ -51,6 +51,7 @@
 | [services/qbittorrent.md](services/qbittorrent.md) | qBittorrent 磁力 / BT 下载机 |
 | [services/xunlei.md](services/xunlei.md) | 迅雷下载机（VM 209）与网页批量投递面板 |
 | [services/side-router.md](services/side-router.md) | 旁路由（给 Quest 2 等设备翻墙） |
+| [services/cam-monitor.md](services/cam-monitor.md) | 客厅实时监控 AI 事件日志（go2rtc + Gemini Decision 1） |
 | [runbooks/](runbooks/) | 远程访问方式、故障处理手册 |
 | [scripts/](scripts/) | 可复用的脚本 |
 
