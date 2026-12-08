@@ -473,9 +473,11 @@ function renderEventTags(ev) {
   for (var k in ans) {
     var v = ans[k];
     if (!v || typeof v !== 'object') continue;
-    if (typeof v.probability === 'number' || typeof v.score === 'number') {
-      var p = (typeof v.probability === 'number') ? v.probability : v.score;
-      var pct = Math.round(p * 100);
+    var noulVal = (typeof v.noul === 'number') ? v.noul
+      : ((typeof v.probability === 'number') ? v.probability
+      : ((typeof v.score === 'number') ? v.score : null));
+    if (noulVal !== null) {
+      var pct = Math.round(noulVal * 100);
       var cls = '';
       if ((k === 'safety_alert' || k === 'bed_edge_risk') && pct >= 55) cls = 'alert';
       else if (k === 'toddler_alone' && pct >= 55) cls = 'warn';
@@ -484,14 +486,21 @@ function renderEventTags(ev) {
       if (pct >= 25 || k === 'toddler_present' || k === 'adult_present' || k === 'safety_alert' || k === 'bed_edge_risk') {
         out += '<span class="tag ' + cls + '">' + esc(NOUL_LABELS[k] || k) + ' ' + pct + '%</span>';
       }
+    } else if (typeof v.choice === 'string' && v.choice) {
+      var bestK = v.choice;
+      var bestV = (v.probabilities && typeof v.probabilities[bestK] === 'number')
+        ? v.probabilities[bestK]
+        : (typeof v.confidence === 'number' ? v.confidence : 1.0);
+      var cCls = bestK === 'toddler_sleeping' ? 'sleep' : (bestK === 'toddler_near_edge' ? 'alert' : 'choice');
+      out += '<span class="tag ' + cCls + '">🎬 ' + esc(ACT_MAP[bestK] || bestK) + ' ' + Math.round(bestV * 100) + '%</span>';
     } else if (v.choice && typeof v.choice === 'object') {
-      var bestK = '', bestV = -1;
+      var bestK2 = '', bestV2 = -1;
       for (var ck in v.choice) {
-        if (v.choice[ck] > bestV) { bestV = v.choice[ck]; bestK = ck; }
+        if (v.choice[ck] > bestV2) { bestV2 = v.choice[ck]; bestK2 = ck; }
       }
-      if (bestK) {
-        var cCls = bestK === 'toddler_sleeping' ? 'sleep' : (bestK === 'toddler_near_edge' ? 'alert' : 'choice');
-        out += '<span class="tag ' + cCls + '">🎬 ' + esc(ACT_MAP[bestK] || bestK) + ' ' + Math.round(bestV * 100) + '%</span>';
+      if (bestK2) {
+        var cCls2 = bestK2 === 'toddler_sleeping' ? 'sleep' : (bestK2 === 'toddler_near_edge' ? 'alert' : 'choice');
+        out += '<span class="tag ' + cCls2 + '">🎬 ' + esc(ACT_MAP[bestK2] || bestK2) + ' ' + Math.round(bestV2 * 100) + '%</span>';
       }
     }
   }

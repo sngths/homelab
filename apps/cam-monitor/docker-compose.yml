@@ -2,19 +2,19 @@ services:
   go2rtc:
     image: alexxit/go2rtc:latest
     restart: unless-stopped
+    # 小米 MISS 协议需要宿主机同网段 UDP 直连；go2rtc.yaml 已配置 api/rtsp/webrtc 仅监听 127.0.0.1，局域网无法无密码访问
+    network_mode: host
     environment:
       TZ: ${TZ:-Asia/Shanghai}
     volumes:
       - /srv/cam-monitor/go2rtc:/config
-    # 不向宿主机映射 1984/8554，仅在内部网络向 cam-monitor 提供流服务，防止局域网无密码访问
-    expose:
-      - "1984"
 
   cam-monitor:
     build:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
+    network_mode: host
     depends_on:
       - go2rtc
     environment:
@@ -25,9 +25,7 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       GEMINI_PROXY: ${GEMINI_PROXY:-http://192.168.1.1:1073}
       GEMINI_SUMMARY_MODEL: ${GEMINI_SUMMARY_MODEL:-gemini-2.5-flash}
-      GO2RTC_URL: http://go2rtc:1984
+      GO2RTC_URL: http://127.0.0.1:1984
       CAM_DATA_DIR: /data
     volumes:
       - /srv/cam-monitor/data:/data
-    ports:
-      - "${CAM_WEB_PORT:-8089}:8089"

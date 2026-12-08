@@ -34,16 +34,9 @@ def noul_score(answers, key):
     item = (answers or {}).get(key)
     if not isinstance(item, dict):
         return 0.0
-    if "probability" in item:
-        try:
-            return float(item["probability"])
-        except Exception:
-            return 0.0
-    if "score" in item:
-        try:
-            return float(item["score"])
-        except Exception:
-            return 0.0
+    for field in ("noul", "probability", "score"):
+        if field in item and isinstance(item[field], (int, float)):
+            return float(item[field])
     return 0.0
 
 
@@ -51,10 +44,23 @@ def top_activity(answers):
     """兼容旧版 scene_activity 以及新版分房 living_activity / bedroom_activity。"""
     for k in ("living_activity", "bedroom_activity", "scene_activity"):
         item = (answers or {}).get(k)
-        if isinstance(item, dict) and isinstance(item.get("choice"), dict):
+        if not isinstance(item, dict):
+            continue
+        ch = item.get("choice")
+        # Gemini Decision 1 实际返回: {"choice": "adult_chores", "confidence": 0.59, "probabilities": {...}}
+        if isinstance(ch, str) and ch:
+            probs = item.get("probabilities")
+            if isinstance(probs, dict) and isinstance(probs.get(ch), (int, float)):
+                return ch, float(probs[ch])
+            if isinstance(item.get("confidence"), (int, float)):
+                return ch, float(item["confidence"])
+            return ch, 1.0
+        # 兼容 dict 形式
+        probs = ch if isinstance(ch, dict) else item.get("probabilities")
+        if isinstance(probs, dict):
             best_k = ""
             best_v = -1.0
-            for ck, cv in item["choice"].items():
+            for ck, cv in probs.items():
                 try:
                     fv = float(cv)
                 except Exception:

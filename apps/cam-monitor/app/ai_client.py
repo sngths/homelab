@@ -98,7 +98,7 @@ def call_gemini_text_summary(day, stats, compact_segments):
         f"结构化数据：\n{json.dumps(prompt_data, ensure_ascii=False)}"
     )
 
-    models_to_try = [config.GEMINI_SUMMARY_MODEL, "gemini-2.5-flash", "gemini-2.0-flash"]
+    models_to_try = [config.GEMINI_SUMMARY_MODEL, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"]
     seen = set()
     ordered_models = []
     for m in models_to_try:
@@ -108,7 +108,11 @@ def call_gemini_text_summary(day, stats, compact_segments):
 
     payload = {
         "contents": [{"parts": [{"text": prompt_text}]}],
-        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 600},
+        "generationConfig": {
+            "temperature": 0.3,
+            "maxOutputTokens": 900,
+            "thinkingConfig": {"thinkingBudget": 0},
+        },
     }
 
     last_err = None
