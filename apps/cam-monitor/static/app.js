@@ -349,6 +349,63 @@ function onDayChange() {
   loadTimelineAndSummary();
 }
 
+var lastSegments = [];
+var barTipMap = [];
+
+function fmtStateAct(stateLabel, mainAct) {
+  if (!mainAct || mainAct === stateLabel) return stateLabel;
+  if (mainAct.indexOf(stateLabel) !== -1) return mainAct;
+  if (stateLabel.indexOf(mainAct) !== -1) return stateLabel;
+  return stateLabel + ' · ' + mainAct;
+}
+
+function showBarTip(idx) {
+  var el = document.getElementById('tlTip');
+  if (!el || !barTipMap[idx]) return;
+  el.innerHTML = barTipMap[idx];
+  el.style.display = 'block';
+}
+
+function renderSegList() {
+  var hideEmpty = document.getElementById('chkHideEmpty') && document.getElementById('chkHideEmpty').checked;
+  var segs = [];
+  for (var i = 0; i < lastSegments.length; i++) {
+    if (hideEmpty && lastSegments[i].state === 'empty') continue;
+    segs.push(lastSegments[i]);
+  }
+  var hiddenCnt = lastSegments.length - segs.length;
+  document.getElementById('segCountHint').innerHTML = '显示 ' + segs.length + ' 段' + (hiddenCnt ? ('（已隐藏 ' + hiddenCnt + ' 段无人）') : '');
+  if (!segs.length) {
+    document.getElementById('segList').innerHTML = '<div class="empty">当前筛选条件下暂无活动时间段</div>';
+    return;
+  }
+  var sHtml = '';
+  for (var idx = 0; idx < segs.length; idx++) {
+    var item = segs[idx];
+    var snapId = item.sample_event_id;
+    var snapBtn = snapId ? ('<button class="btn sm" onclick="toggleSnap(\'seg_' + idx + '\',' + snapId + ',this)">查看抓拍</button>') : '';
+    var lbl = item.brief_alone ? '短暂离框/独自' : fmtStateAct(item.state_label, item.main_activity);
+    var extra = '';
+    if (item.ongoing) extra += ' <span class="tag sleep">💤 正在睡眠中</span>';
+    if (item.max_safety >= 0.55) extra += ' <span class="tag alert">🚨 安全 ' + Math.round(item.max_safety * 100) + '%</span>';
+    if (item.max_bed_edge >= 0.55) extra += ' <span class="tag alert">🛏️ 床沿 ' + Math.round(item.max_bed_edge * 100) + '%</span>';
+    if (item.max_alone >= 0.55) extra += ' <span class="tag warn">' + (item.brief_alone ? '单帧离框 ' : '⚠️ 宝宝独自 ') + Math.round(item.max_alone * 100) + '%</span>';
+
+    sHtml += '<div class="seg-item" style="border-left-color:' + item.color + '">'
+      + '<div class="seg-top">'
+      + '<div><span class="ev-time">' + esc(item.start_hm) + ' – ' + esc(item.end_hm) + '</span>'
+      + ' <span style="color:#94a3b8;font-size:12px">(' + fmtDur(item.duration_min) + ' · ' + item.event_count + '次)</span>'
+      + ' <span class="tag cam">' + esc(item.room_label) + '</span>'
+      + ' <span class="tag ' + (item.state === 'sleeping' ? 'sleep' : 'choice') + '">' + esc(lbl) + '</span>'
+      + extra + '</div>'
+      + '<div>' + snapBtn + '</div>'
+      + '</div>'
+      + (snapId ? '<div class="snap-wrap" id="snap_seg_' + idx + '"><img alt="时段抓拍"></div>' : '')
+      + '</div>';
+  }
+  document.getElementById('segList').innerHTML = sHtml;
+}
+
 function loadTimelineAndSummary() {
   var day = selectedDay || (curDays.length ? curDays[0] : '');
   var q = day ? ('?day=' + encodeURIComponent(day)) : '';
@@ -358,8 +415,10 @@ function loadTimelineAndSummary() {
     syncDaySelects(d.days || []);
     var kpi = d.stats || {};
     document.getElementById('kpiSleep').innerHTML = fmtDur(kpi.sleep_minutes);
+    document.getElementById('kpiSleepSub').innerHTML = kpi.sleeping_now ? '💤 正在睡眠中（实时累计）' : '';
     document.getElementById('kpiAccomp').innerHTML = fmtDur(kpi.accompanied_minutes);
     document.getElementById('kpiAlone').innerHTML = (kpi.alone_count || 0) + ' 次 / ' + (kpi.max_alone_minutes || 0) + ' 分';
+    document.getElementById('kpiAloneSub').innerHTML = kpi.brief_alone_count ? ('另有 ' + kpi.brief_alone_count + ' 次单帧短暂离框') : '';
     document.getElementById('kpiAlert').innerHTML = (kpi.alert_count || 0) + ' 次';
 
     // 图例
@@ -370,7 +429,10 @@ function loadTimelineAndSummary() {
     }
     document.getElementById('tlLegend').innerHTML = legHtml;
 
-    // 24h 色带
+    // 24h 色带（支持点击查看详情，适配手机/iPad触屏）
+    barTipMap = [];
+    var tipBox = document.getElementById('tlTip');
+    if (tipBox) tipBox.style.display = 'none';
     var bars = d.bars || [];
     if (!bars.length) {
       document.getElementById('tlBars').innerHTML = '<div class="empty">当日暂无时间轴数据</div>';
@@ -382,9 +444,12 @@ function loadTimelineAndSummary() {
         for (var si = 0; si < b.segments.length; si++) {
           var sg = b.segments[si];
           var leftPct = (sg.start_min / 1440.0 * 100.0).toFixed(2);
-          var wPct = Math.max(0.45, ((sg.end_min - sg.start_min) / 1440.0 * 100.0)).toFixed(2);
-          var tip = sg.start_hm + '-' + sg.end_hm + ' (' + sg.duration_min + '分) ' + sg.state_label + ' · ' + sg.main_activity + ' [' + sg.event_count + '条]';
-          segsHtml += '<div class="tl-seg" style="left:' + leftPct + '%;width:' + wPct + '%;background:' + sg.color + '" title="' + esc(tip) + '"></div>';
+          var wPct = Math.max(0.55, ((sg.end_min - sg.start_min) / 1440.0 * 100.0)).toFixed(2);
+          var desc = fmtStateAct(sg.state_label, sg.main_activity);
+          var tipPlain = b.room_label + ' · ' + sg.start_hm + '–' + sg.end_hm + '（' + fmtDur(sg.duration_min) + '，' + sg.event_count + '次识别）· ' + desc;
+          var tipIdx = barTipMap.length;
+          barTipMap.push('<span class="tl-swatch" style="background:' + sg.color + ';vertical-align:middle;margin-right:6px"></span><strong>' + esc(b.room_label) + '</strong> ' + esc(sg.start_hm + ' – ' + sg.end_hm) + '（' + esc(fmtDur(sg.duration_min)) + ' · ' + sg.event_count + '次）· ' + esc(desc));
+          segsHtml += '<div class="tl-seg" style="left:' + leftPct + '%;width:' + wPct + '%;background:' + sg.color + '" title="' + esc(tipPlain) + '" onclick="showBarTip(' + tipIdx + ')"></div>';
         }
         bHtml += '<div class="tl-room-row">'
           + '<div class="tl-room-title"><span>' + esc(b.room_label) + ' <span style="color:#64748b;font-weight:400">(' + esc(b.stream) + ')</span></span><span style="font-size:12px;color:#94a3b8">' + b.event_count + ' 次识别</span></div>'
@@ -395,36 +460,8 @@ function loadTimelineAndSummary() {
       document.getElementById('tlBars').innerHTML = bHtml;
     }
 
-    // 合并时间段列表
-    var segs = d.segments || [];
-    document.getElementById('segCountHint').innerHTML = '共合并为 ' + segs.length + ' 个活动时段';
-    if (!segs.length) {
-      document.getElementById('segList').innerHTML = '<div class="empty">当日暂无识别记录</div>';
-    } else {
-      var sHtml = '';
-      for (var idx = 0; idx < segs.length; idx++) {
-        var item = segs[idx];
-        var snapId = item.sample_event_id;
-        var snapBtn = snapId ? ('<button class="btn sm" onclick="toggleSnap(\'seg_' + idx + '\',' + snapId + ',this)">查看抓拍</button>') : '';
-        var extra = '';
-        if (item.max_safety >= 0.55) extra += ' <span class="tag alert">🚨 安全 ' + Math.round(item.max_safety * 100) + '%</span>';
-        if (item.max_bed_edge >= 0.55) extra += ' <span class="tag alert">🛏️ 床沿 ' + Math.round(item.max_bed_edge * 100) + '%</span>';
-        if (item.max_alone >= 0.55) extra += ' <span class="tag warn">⚠️ 宝宝独自 ' + Math.round(item.max_alone * 100) + '%</span>';
-
-        sHtml += '<div class="seg-item" style="border-left-color:' + item.color + '">'
-          + '<div class="seg-top">'
-          + '<div><span class="ev-time">' + esc(item.start_hm) + ' – ' + esc(item.end_hm) + '</span>'
-          + ' <span style="color:#94a3b8;font-size:12px">(' + fmtDur(item.duration_min) + ' · ' + item.event_count + '次)</span>'
-          + ' <span class="tag cam">' + esc(item.room_label) + '</span>'
-          + ' <span class="tag choice">' + esc(item.state_label + ' · ' + item.main_activity) + '</span>'
-          + extra + '</div>'
-          + '<div>' + snapBtn + '</div>'
-          + '</div>'
-          + (snapId ? '<div class="snap-wrap" id="snap_seg_' + idx + '"><img alt="时段抓拍"></div>' : '')
-          + '</div>';
-      }
-      document.getElementById('segList').innerHTML = sHtml;
-    }
+    lastSegments = d.segments || [];
+    renderSegList();
   });
 
   api('GET', '/api/summary' + q, null, function (st, d) {
@@ -433,9 +470,15 @@ function loadTimelineAndSummary() {
   });
 }
 
+function renderSummaryHtml(txt) {
+  var safe = esc(txt || '暂无内容');
+  safe = safe.replace(/\*\*([^*\n]+)\*\*/g, '<strong style="color:#f8fafc">$1</strong>');
+  return safe;
+}
+
 function renderSummary(sum, saved) {
   if (!sum) return;
-  document.getElementById('summaryBox').innerHTML = esc(sum.summary_text || '暂无内容');
+  document.getElementById('summaryBox').innerHTML = renderSummaryHtml(sum.summary_text);
   var modeTxt = sum.mode === 'preview' ? '实时规则预览（尚未固化，可点右上角生成 AI 日报）'
     : (sum.mode.indexOf('ai:') === 0 ? 'AI 日报 (' + sum.mode.slice(3) + ', ' + (sum.tokens_used || 0) + ' tokens)' : '规则统计日报');
   var timeTxt = sum.created_at ? ('生成于 ' + fmtTime(sum.created_at)) : '实时计算';

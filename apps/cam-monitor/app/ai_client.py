@@ -90,11 +90,11 @@ def call_gemini_text_summary(day, stats, compact_segments):
     prompt_text = (
         "你是家庭宝宝看护助手。家中有一位不到2岁的宝宝，白天由奶奶照顾，客厅和主卧装有摄像头。\n"
         "请严格依据下面提供的当日结构化监控统计数据与时间段（不要编造任何未出现的时间或数字），"
-        "用自然、温暖、简洁的中文写一份《今日看护日报》（150~260字，分3~4个简短要点）：\n"
-        "1. 总体作息与活动概览（最早/最晚活动、客厅陪玩/喂饭、主卧估算睡眠时长）；\n"
-        "2. 宝宝独自在场情况（次数、最长单次时长与发生房间）；\n"
+        "用自然、温暖、简洁的中文写一份看护小结（140~240字，不要重复写大标题，直接分3~4条要点）：\n"
+        "1. 总体作息与活动概览（最早/最晚活动、客厅陪玩/喂饭、主卧估算睡眠时长，如正在睡眠请说明）；\n"
+        "2. 宝宝独自在场情况（明确区分持续独自和短暂单帧离框，避免把奶奶短暂转身夸大为风险）；\n"
         "3. 安全/床沿/门冰箱提醒情况（如有具体列出时间与房间，无则明确说明无高危告警）；\n"
-        "4. 如数据较少（例如刚开始记录），如实说明目前记录区间。\n\n"
+        "4. 如记录区间较短，一句话说明目前统计时段。\n\n"
         f"结构化数据：\n{json.dumps(prompt_data, ensure_ascii=False)}"
     )
 
@@ -116,7 +116,8 @@ def call_gemini_text_summary(day, stats, compact_segments):
         "contents": [{"parts": [{"text": prompt_text}]}],
         "generationConfig": {
             "temperature": 0.3,
-            "maxOutputTokens": 2048,
+            "maxOutputTokens": 700,
+            "thinkingConfig": {"thinkingBudget": 0},
         },
     }
 

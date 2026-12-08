@@ -71,9 +71,9 @@
       </div>
 
       <div class="grid" style="margin-bottom:14px">
-        <div class="stat"><div class="k">主卧估算睡眠</div><div id="kpiSleep" class="v">--</div></div>
+        <div class="stat"><div class="k">主卧估算睡眠</div><div id="kpiSleep" class="v">--</div><div id="kpiSleepSub" style="font-size:11px;color:#38bdf8;margin-top:2px"></div></div>
         <div class="stat"><div class="k">大人陪护累计</div><div id="kpiAccomp" class="v">--</div></div>
-        <div class="stat warn"><div class="k">宝宝独自（次 / 最长）</div><div id="kpiAlone" class="v">--</div></div>
+        <div class="stat warn"><div class="k">持续独自（次 / 最长）</div><div id="kpiAlone" class="v">--</div><div id="kpiAloneSub" style="font-size:11px;color:#94a3b8;margin-top:2px"></div></div>
         <div class="stat alert"><div class="k">安全 / 床沿告警</div><div id="kpiAlert" class="v">--</div></div>
       </div>
 
@@ -83,15 +83,19 @@
         <div id="summaryMeta" class="summary-meta"></div>
       </div>
 
-      <div style="font-size:14px;font-weight:700;margin-bottom:4px">🕒 分房 24 小时语义时间轴</div>
+      <div style="font-size:14px;font-weight:700;margin-bottom:4px">🕒 分房 24 小时语义时间轴 <span style="font-size:11.5px;color:#94a3b8;font-weight:400">（点击任意色块查看详情）</span></div>
       <div id="tlLegend" class="tl-legend"></div>
       <div id="tlBars"><div class="empty">加载时间轴...</div></div>
+      <div id="tlTip" style="display:none;margin-top:8px;padding:8px 12px;border-radius:8px;background:#0f172a;border:1px solid #334155;font-size:12.5px;color:#e2e8f0"></div>
     </div>
 
     <div class="card">
       <div class="row" style="justify-content:space-between;margin-bottom:10px">
         <strong style="font-size:15px">🗂️ 合并活动时间段（点开查看快照）</strong>
-        <span id="segCountHint" style="font-size:12px;color:#94a3b8"></span>
+        <div class="row">
+          <label style="font-size:12px;color:#cbd5e1;cursor:pointer"><input id="chkHideEmpty" type="checkbox" checked onchange="renderSegList()"> 隐藏无人时段</label>
+          <span id="segCountHint" style="font-size:12px;color:#94a3b8"></span>
+        </div>
       </div>
       <div id="segList"><div class="empty">暂无活动时间段</div></div>
     </div>

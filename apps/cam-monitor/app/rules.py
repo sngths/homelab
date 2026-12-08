@@ -211,18 +211,32 @@ def build_timeline_and_stats(day, events_asc, cfg):
 
         # 补充每个时间段的可视跨度与主活动文案
         bar_items = []
+        now_ts = int(time.time())
+        is_today = (day == time.strftime("%Y-%m-%d", time.localtime(now_ts)))
+
         for idx, seg in enumerate(room_segs):
-            raw_dur_min = (seg["end_ts"] - seg["start_ts"]) / 60.0
-            # 对于睡眠段：如果下一段是同房间非睡眠状态且在 2 小时内，认为睡到下一段开始
-            if seg["state"] == "sleeping" and idx + 1 < len(room_segs):
-                next_start = room_segs[idx + 1]["start_ts"]
-                if 0 < (next_start - seg["end_ts"]) <= 7200:
-                    seg["end_ts"] = next_start
-                    raw_dur_min = (seg["end_ts"] - seg["start_ts"]) / 60.0
+            seg["ongoing"] = False
+            raw_dur_sec = seg["end_ts"] - seg["start_ts"]
+            # 对于睡眠段：
+            # 1) 如果下一段是同房间非睡眠状态且在 2.5 小时内，认为一直睡到下一段开始
+            # 2) 如果是今日该房间的最后一段且在 3 小时内，认为宝宝当前正在睡觉中，实时累加到现在
+            if seg["state"] == "sleeping":
+                if idx + 1 < len(room_segs):
+                    next_start = room_segs[idx + 1]["start_ts"]
+                    if 0 < (next_start - seg["end_ts"]) <= 9000:
+                        seg["end_ts"] = next_start
+                        raw_dur_sec = seg["end_ts"] - seg["start_ts"]
+                elif is_today and 0 < (now_ts - seg["end_ts"]) <= 10800:
+                    seg["end_ts"] = now_ts
+                    raw_dur_sec = seg["end_ts"] - seg["start_ts"]
+                    seg["ongoing"] = True
+
+            raw_dur_min = raw_dur_sec / 60.0
             dur_min = max(1, int(round(raw_dur_min))) if raw_dur_min >= 0.5 else 1
             seg["duration_min"] = dur_min
             seg["start_hm"] = _fmt_hm(seg["start_ts"])
-            seg["end_hm"] = _fmt_hm(seg["end_ts"])
+            seg["end_hm"] = "进行中" if seg["ongoing"] else _fmt_hm(seg["end_ts"])
+            seg["brief_alone"] = bool(seg["state"] == "alone" and seg["event_count"] == 1 and raw_dur_sec < 45)
             top_act = sorted(seg["activities"].items(), key=lambda kv: kv[1], reverse=True)[0][0]
             seg["main_activity"] = top_act
             del seg["activities"]
@@ -234,8 +248,9 @@ def build_timeline_and_stats(day, events_asc, cfg):
                 end_m = 1440.0
             bar_items.append(
                 {
+                    "room_label": room_label,
                     "state": seg["state"],
-                    "state_label": seg["state_label"],
+                    "state_label": "短暂独自/离框" if seg["brief_alone"] else seg["state_label"],
                     "main_activity": seg["main_activity"],
                     "color": seg["color"],
                     "start_min": round(start_m, 1),
@@ -244,6 +259,7 @@ def build_timeline_and_stats(day, events_asc, cfg):
                     "end_hm": seg["end_hm"],
                     "duration_min": seg["duration_min"],
                     "event_count": seg["event_count"],
+                    "ongoing": seg["ongoing"],
                 }
             )
             all_segments.append(seg)
@@ -257,13 +273,17 @@ def build_timeline_and_stats(day, events_asc, cfg):
             }
         )
 
-    # 汇总当日 KPI
-    sleep_minutes = sum(s["duration_min"] for s in all_segments if s["state"] == "sleeping")
+    # 汇总当日 KPI（区分持续独自 vs 单次短暂离框）
+    sleep_segs = [s for s in all_segments if s["state"] == "sleeping"]
+    sleep_minutes = sum(s["duration_min"] for s in sleep_segs)
+    sleeping_now = any(s.get("ongoing") for s in sleep_segs)
     accompanied_minutes = sum(s["duration_min"] for s in all_segments if s["state"] == "accompanied")
-    alone_segs = [s for s in all_segments if s["state"] == "alone"]
-    alone_count = len(alone_segs)
-    alone_minutes = sum(s["duration_min"] for s in alone_segs)
-    max_alone_minutes = max([s["duration_min"] for s in alone_segs] or [0])
+    sustained_alone = [s for s in all_segments if s["state"] == "alone" and not s.get("brief_alone")]
+    brief_alone = [s for s in all_segments if s["state"] == "alone" and s.get("brief_alone")]
+    alone_count = len(sustained_alone)
+    alone_minutes = sum(s["duration_min"] for s in sustained_alone)
+    max_alone_minutes = max([s["duration_min"] for s in sustained_alone] or [0])
+    brief_alone_count = len(brief_alone)
 
     # 按时间倒序展示合并时间段（最新在上，更适合日常翻看）
     all_segments.sort(key=lambda s: s["end_ts"], reverse=True)
@@ -272,10 +292,12 @@ def build_timeline_and_stats(day, events_asc, cfg):
         "day": day,
         "total_events": len(events_asc),
         "sleep_minutes": sleep_minutes,
+        "sleeping_now": sleeping_now,
         "accompanied_minutes": accompanied_minutes,
         "alone_count": alone_count,
         "alone_minutes": alone_minutes,
         "max_alone_minutes": max_alone_minutes,
+        "brief_alone_count": brief_alone_count,
         "feeding_count": feeding_count,
         "alert_count": alert_count,
         "door_open_count": door_open_count,
@@ -300,16 +322,20 @@ def build_rule_summary_text(day, stats, segments):
     if not stats.get("total_events"):
         return f"{day} 暂无有效监控识别记录。"
 
+    sleep_txt = f"{stats['sleep_minutes']} 分钟（当前正在睡眠中）" if stats.get("sleeping_now") else f"{stats['sleep_minutes']} 分钟"
     lines = [
         f"📅 {day} 家庭看护统计（共识别 {stats['total_events']} 次动态，活跃时段 {stats['first_activity']} – {stats['last_activity']}）：",
-        f"• 陪护与睡眠：大人陪护累计约 {stats['accompanied_minutes']} 分钟，主卧估算睡眠约 {stats['sleep_minutes']} 分钟，记录吃饭/喂饭 {stats['feeding_count']} 次。",
+        f"• 陪护与睡眠：大人陪护累计约 {stats['accompanied_minutes']} 分钟，主卧估算睡眠约 {sleep_txt}，记录吃饭/喂饭 {stats['feeding_count']} 次。",
     ]
     if stats["alone_count"] > 0:
+        extra = f"（另记录到 {stats.get('brief_alone_count', 0)} 次单帧短暂离框）" if stats.get("brief_alone_count") else ""
         lines.append(
-            f"• 宝宝独自情况：检测到 {stats['alone_count']} 段宝宝独自在场，累计约 {stats['alone_minutes']} 分钟（最长单段约 {stats['max_alone_minutes']} 分钟）。"
+            f"• 宝宝独自情况：检测到 {stats['alone_count']} 段持续独自在场，累计约 {stats['alone_minutes']} 分钟（最长单段约 {stats['max_alone_minutes']} 分钟）{extra}。"
         )
+    elif stats.get("brief_alone_count", 0) > 0:
+        lines.append(f"• 宝宝独自情况：无持续独自时段，仅检测到 {stats['brief_alone_count']} 次短暂单帧离框（<1 分钟）。")
     else:
-        lines.append("• 宝宝独自情况：今日未检测到明显宝宝独自无人看护时段。")
+        lines.append("• 宝宝独自情况：今日未检测到宝宝独自无人看护时段。")
 
     if stats["alert_count"] > 0:
         alert_segs = [s for s in segments if s["state"] == "alert"][:3]
