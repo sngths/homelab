@@ -34,7 +34,7 @@ LIVING_ROOM_QUESTIONS = {
     },
     "toddler_alone": {
         "type": "noul",
-        "instructions": "Is a toddler/young child visible in the living room WITHOUT any adult caregiver present in the frame?",
+        "instructions": "Is a toddler/young child visible in the living room with NO adult anywhere in the frame? Answer no if any adult is visible anywhere in the room (even standing farther away or doing chores).",
     },
     "living_activity": {
         "type": "choice",
@@ -54,7 +54,7 @@ LIVING_ROOM_QUESTIONS = {
     },
     "safety_alert": {
         "type": "noul",
-        "instructions": "Is there any safety concern in the living room, such as a toddler climbing onto chairs/tables/cabinets with fall risk, touching outlets/hot objects/sharp items, entering the kitchen alone, a toddler or elderly person falling to the floor, or visible smoke/fire?",
+        "instructions": "Is there an actual safety danger in the living room, such as a toddler climbing onto chairs/tables/cabinets with fall risk, touching power outlets/hot objects/sharp items, entering the kitchen alone, anyone falling to the floor, or visible smoke/fire? Answer no for normal safe playing on the floor/mat or when an adult is safely holding/supervising the toddler.",
     },
 }
 
@@ -69,7 +69,7 @@ BEDROOM_QUESTIONS = {
     },
     "toddler_alone": {
         "type": "noul",
-        "instructions": "Is the toddler visible in the master bedroom (on the bed or floor) WITHOUT any adult caregiver present in the room?",
+        "instructions": "Is the toddler awake and visible in the master bedroom with NO adult anywhere in the frame? Answer no if an adult is also visible in the room, or if the toddler is calmly sleeping.",
     },
     "bedroom_activity": {
         "type": "choice",
@@ -85,11 +85,11 @@ BEDROOM_QUESTIONS = {
     },
     "bed_edge_risk": {
         "type": "noul",
-        "instructions": "Is the toddler dangerously close to the edge of the bed, standing up on the bed without adult support, or trying to climb off/over the bed rail with fall risk?",
+        "instructions": "Is an UNSUPERVISED toddler (with no adult holding or standing right next to them) dangerously close to the edge of the bed, standing up on the bed, or trying to climb off the bed with fall risk? Answer no if an adult is right next to or holding the toddler.",
     },
     "safety_alert": {
         "type": "noul",
-        "instructions": "Is there an urgent safety concern in the bedroom, such as a toddler falling off the bed, heavy blanket/pillow completely covering the toddler's face, climbing onto nightstands/windowsills, an elderly person falling, or visible smoke/fire?",
+        "instructions": "Is there an urgent safety danger in the bedroom, such as a toddler falling off the bed, heavy blanket/pillow completely covering the toddler's face, climbing onto nightstands/windowsills, an elderly person falling, or visible smoke/fire? Answer no for normal sleeping or an adult safely caring for the toddler.",
     },
 }
 

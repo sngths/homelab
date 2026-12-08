@@ -564,6 +564,8 @@ function setFilter(f) {
 
 function renderEventTags(ev) {
   var ans = ev.answers || {};
+  var sem = ev.semantic || {};
+  var adultHere = (typeof sem.adult === 'number') ? (sem.adult >= 0.50) : false;
   var out = '<span class="tag cam">' + esc(ev.room_label || getRoomLabel(ev.stream)) + '</span>';
   for (var k in ans) {
     var v = ans[k];
@@ -573,12 +575,15 @@ function renderEventTags(ev) {
       : ((typeof v.score === 'number') ? v.score : null));
     if (noulVal !== null) {
       var pct = Math.round(noulVal * 100);
+      // 大人明确在场时，隐藏与 adult_present 矛盾的 toddler_alone 噪音标签
+      if (k === 'toddler_alone' && adultHere) continue;
       var cls = '';
-      if ((k === 'safety_alert' || k === 'bed_edge_risk') && pct >= 55) cls = 'alert';
-      else if (k === 'toddler_alone' && pct >= 55) cls = 'warn';
-      else if ((k === 'door_or_fridge_open' || k === 'fridge_or_door_open') && pct >= 55) cls = 'warn';
-      else if (pct >= 55) cls = 'yes';
-      if (pct >= 25 || k === 'toddler_present' || k === 'adult_present' || k === 'safety_alert' || k === 'bed_edge_risk') {
+      if (k === 'safety_alert' && sem.is_safety_alert) cls = 'alert';
+      else if (k === 'bed_edge_risk' && sem.is_bed_alert) cls = 'alert';
+      else if (k === 'toddler_alone' && sem.is_true_alone) cls = 'warn';
+      else if ((k === 'door_or_fridge_open' || k === 'fridge_or_door_open') && pct >= 60) cls = 'warn';
+      else if ((k === 'toddler_present' || k === 'adult_present') && pct >= 50) cls = 'yes';
+      if (pct >= 25 || k === 'toddler_present' || k === 'adult_present' || cls === 'alert') {
         out += '<span class="tag ' + cls + '">' + esc(NOUL_LABELS[k] || k) + ' ' + pct + '%</span>';
       }
     } else if (typeof v.choice === 'string' && v.choice) {
@@ -586,15 +591,17 @@ function renderEventTags(ev) {
       var bestV = (v.probabilities && typeof v.probabilities[bestK] === 'number')
         ? v.probabilities[bestK]
         : (typeof v.confidence === 'number' ? v.confidence : 1.0);
-      var cCls = bestK === 'toddler_sleeping' ? 'sleep' : (bestK === 'toddler_near_edge' ? 'alert' : 'choice');
-      out += '<span class="tag ' + cCls + '">🎬 ' + esc(ACT_MAP[bestK] || bestK) + ' ' + Math.round(bestV * 100) + '%</span>';
+      // 如果后端已根据高置信度人像纠偏了 empty，展示纠偏后的活动文案
+      var actTxt = (bestK === 'empty' && sem.state && sem.state !== 'empty') ? sem.activity_label : (ACT_MAP[bestK] || bestK);
+      var cCls = bestK === 'toddler_sleeping' ? 'sleep' : ((bestK === 'toddler_near_edge' && !adultHere) ? 'alert' : 'choice');
+      out += '<span class="tag ' + cCls + '">🎬 ' + esc(actTxt) + ' ' + Math.round(bestV * 100) + '%</span>';
     } else if (v.choice && typeof v.choice === 'object') {
       var bestK2 = '', bestV2 = -1;
       for (var ck in v.choice) {
         if (v.choice[ck] > bestV2) { bestV2 = v.choice[ck]; bestK2 = ck; }
       }
       if (bestK2) {
-        var cCls2 = bestK2 === 'toddler_sleeping' ? 'sleep' : (bestK2 === 'toddler_near_edge' ? 'alert' : 'choice');
+        var cCls2 = bestK2 === 'toddler_sleeping' ? 'sleep' : ((bestK2 === 'toddler_near_edge' && !adultHere) ? 'alert' : 'choice');
         out += '<span class="tag ' + cCls2 + '">🎬 ' + esc(ACT_MAP[bestK2] || bestK2) + ' ' + Math.round(bestV2 * 100) + '%</span>';
       }
     }

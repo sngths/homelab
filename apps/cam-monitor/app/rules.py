@@ -87,35 +87,61 @@ def classify_event(ev):
     door_open = door_open_score(ans)
     act_key, act_prob = top_activity(ans)
 
-    if safety >= 0.55 or bed_edge >= 0.55:
+    adult_here = adult >= 0.50
+    adult_absent = adult < 0.45
+    toddler_here = toddler >= 0.50
+
+    # 联合判定：大人明确在场时过滤掉床沿/擦边安全误报，并杜绝“大人90%却判宝宝独自”的自相矛盾
+    is_bed_alert = (bed_edge >= 0.60 and not adult_here) or (bed_edge >= 0.82)
+    is_safety_alert = (safety >= 0.65 and not adult_here) or (safety >= 0.78)
+    is_true_alone = toddler_here and adult_absent and (
+        alone >= 0.55 or (act_key in ("toddler_playing_alone", "toddler_near_edge") and act_prob >= 0.50)
+    )
+
+    act_label = ACTIVITY_LABELS.get(act_key, act_key or "")
+
+    if is_safety_alert or is_bed_alert:
         state = "alert"
     elif act_key == "toddler_sleeping" and act_prob >= 0.45:
-        # 宝宝在主卧安静睡觉时，即使没有大人同框也归为“宝宝睡觉”，避免误报“宝宝独自”
+        # 宝宝在主卧安静睡觉时，即使没有大人同框也归为“宝宝睡觉”
         state = "sleeping"
-    elif alone >= 0.55 or (act_key in ("toddler_playing_alone", "toddler_near_edge") and act_prob >= 0.5):
+    elif is_true_alone:
         state = "alone"
-    elif (toddler >= 0.5 and adult >= 0.5) or (
+    elif (toddler_here and adult_here) or (
         act_key in ("adult_with_child", "eating_feeding", "adult_soothing") and act_prob >= 0.45
     ):
         state = "accompanied"
+        if act_key in ("empty", "toddler_playing_alone", "toddler_near_edge", ""):
+            act_label = "大人同在房间"
     elif act_key == "toddler_awake_moving" or toddler >= 0.55:
         state = "toddler_awake"
-    elif adult >= 0.5 or (act_key in ("adult_chores", "resting", "adult_tidying") and act_prob >= 0.45):
+        if act_key == "empty" or not act_label:
+            act_label = "宝宝活动"
+    elif adult >= 0.55 or (act_key in ("adult_chores", "resting", "adult_tidying") and act_prob >= 0.45):
         state = "adult_only"
+        if act_key == "empty" or not act_label:
+            act_label = "大人在场"
     else:
         state = "empty"
+        act_label = "无人"
 
     return {
         "state": state,
         "state_label": STATE_META[state]["label"],
         "color": STATE_META[state]["color"],
         "activity_key": act_key,
-        "activity_label": ACTIVITY_LABELS.get(act_key, act_key or STATE_META[state]["label"]),
+        "activity_label": act_label or STATE_META[state]["label"],
         "activity_prob": round(act_prob, 3),
         "safety": round(safety, 3),
         "bed_edge": round(bed_edge, 3),
-        "alone": round(alone, 3),
+        "alone": round(alone, 3) if is_true_alone else 0.0,
+        "raw_alone": round(alone, 3),
+        "adult": round(adult, 3),
+        "toddler": round(toddler, 3),
         "door_open": round(door_open, 3),
+        "is_safety_alert": is_safety_alert,
+        "is_bed_alert": is_bed_alert,
+        "is_true_alone": is_true_alone,
     }
 
 
@@ -179,8 +205,8 @@ def build_timeline_and_stats(day, events_asc, cfg):
                 cur["end_ts"] = ts
                 cur["event_count"] += 1
                 cur["event_ids"].append(ev["id"])
-                cur["max_safety"] = max(cur["max_safety"], info["safety"])
-                cur["max_bed_edge"] = max(cur["max_bed_edge"], info["bed_edge"])
+                cur["max_safety"] = max(cur["max_safety"], info["safety"] if info["is_safety_alert"] else 0.0)
+                cur["max_bed_edge"] = max(cur["max_bed_edge"], info["bed_edge"] if info["is_bed_alert"] else 0.0)
                 cur["max_alone"] = max(cur["max_alone"], info["alone"])
                 cur["activities"][info["activity_label"]] = cur["activities"].get(info["activity_label"], 0) + 1
                 if ev.get("has_snap") and (info["safety"] >= cur["sample_risk"] or not cur["sample_event_id"]):
@@ -199,8 +225,8 @@ def build_timeline_and_stats(day, events_asc, cfg):
                     "end_ts": ts,
                     "event_count": 1,
                     "event_ids": [ev["id"]],
-                    "max_safety": info["safety"],
-                    "max_bed_edge": info["bed_edge"],
+                    "max_safety": info["safety"] if info["is_safety_alert"] else 0.0,
+                    "max_bed_edge": info["bed_edge"] if info["is_bed_alert"] else 0.0,
                     "max_alone": info["alone"],
                     "activities": {info["activity_label"]: 1},
                     "sample_event_id": ev["id"] if ev.get("has_snap") else 0,
@@ -351,11 +377,13 @@ def build_rule_summary_text(day, stats, segments):
 
 
 def check_alert_candidate(stream, event_id, answers, cfg):
-    """检测当前事件是否触发安全告警或床沿风险，返回告警对象（推送模块启用后直接派发）。"""
+    """检测当前事件是否触发安全告警或床沿风险（与 classify_event 保持一致，过滤大人陪同误报）。"""
     room_label = config.get_room_label(stream, cfg)
     safety = noul_score(answers, "safety_alert")
     bed_edge = noul_score(answers, "bed_edge_risk")
-    if safety >= 0.60:
+    adult_here = noul_score(answers, "adult_present") >= 0.50
+
+    if (safety >= 0.65 and not adult_here) or safety >= 0.78:
         return {
             "stream": stream,
             "level": "critical",
@@ -364,13 +392,13 @@ def check_alert_candidate(stream, event_id, answers, cfg):
             "detail": f"{room_label} 检测到潜在安全风险（置信度 {int(safety * 100)}%），请打开看护面板核实。",
             "event_id": event_id,
         }
-    if bed_edge >= 0.60:
+    if (bed_edge >= 0.60 and not adult_here) or bed_edge >= 0.82:
         return {
             "stream": stream,
             "level": "critical",
             "kind": "bed_edge_risk",
             "title": f"⚠️ {room_label} 床沿跌落风险",
-            "detail": f"{room_label} 检测到宝宝靠近床沿或试图下床（置信度 {int(bed_edge * 100)}%），请注意看护。",
+            "detail": f"{room_label} 检测到宝宝独自靠近床沿或试图下床（置信度 {int(bed_edge * 100)}%），请注意看护。",
             "event_id": event_id,
         }
     return None

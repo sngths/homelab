@@ -73,7 +73,7 @@ def frames_to_mp4(frames_jpg):
             "-preset",
             "ultrafast",
             "-crf",
-            "30",
+            "24",
             "-pix_fmt",
             "yuv420p",
             "-movflags",
