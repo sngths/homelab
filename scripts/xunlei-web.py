@@ -182,7 +182,8 @@ cmd('qmp_capabilities')
 cmd('screendump', {'filename': '/tmp/xl-probe.ppm'})
 im = Image.open('/tmp/xl-probe.ppm').convert('RGB')
 pts = {
-    'big_dl_btn': im.getpixel((858, 703)),
+    'backdrop': im.getpixel((150, 120)),
+    'big_dl_btn': im.getpixel((875, 703)),
     'small_dl_btn': im.getpixel((865, 478)),
 }
 print(json.dumps(pts))
@@ -190,6 +191,12 @@ print(json.dumps(pts))
     b = base64.b64encode(py.encode()).decode()
     r = run_ssh(PVE2, f"echo {b} | base64 -d | python3", timeout=20)
     return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+def is_modal_open(pts):
+    """迅雷弹出任意模态框（新建任务/BT解析中/任务已存在）时，背景主窗口 (150,120) 会被半透明灰幕压暗。"""
+    r, g, b = pts.get("backdrop", (255, 255, 255))
+    return (r + g + b) / 3.0 < 220
 
 
 def is_dark_btn(rgb):
@@ -233,19 +240,61 @@ def stop_xunlei():
 def archive_and_inspect():
     """在 pve2 上原子巡检：
     1. 把 /mnt/nas-qb/xunlei 中已完全下载完毕（无 .xltd、且超过 90 秒无写入）的项秒移至「已完成/」（同盘 rename 0 拷贝，物理切断迅雷拿旧文件做种/PCDN）；
+       - 若目录含正片大视频 (>=200MB)，自动清理其中的垃圾推广文件（<50MB 小广告视频、推广图片、.url/.html/.txt/.torrent）；
+       - 若目录含 .torrent 但没有任何 >=100MB 文件（仅下到广告空壳），不误归档进「已完成/」；
+       - 若「已完成/」下已存在同名目录（如补下 part2），自动将新正片合并移入并清理空源目录；
     2. 统计剩余未完成 .xltd 数量；
     3. 读取 tap209i0 的 tx_bytes（宿主机发往 VM 209 = VM 209 真实下行 RX）。
     """
     py = r"""
-import json, os, time
+import json, os, shutil, time
 root = '/mnt/nas-qb/xunlei'
 done_dir = os.path.join(root, '已完成')
 os.makedirs(done_dir, exist_ok=True)
 now = time.time()
 moved = []
+cleaned_ads = 0
 xltd_count = 0
 
 SKIP_EXT = ('.xltd', '.cfg', '.torrent', '.tmp', '.part', '.aria2')
+VIDEO_EXT = ('.mp4', '.mkv', '.avi', '.mov', '.wmv', '.ts', '.m2ts', '.rmvb', '.flv', '.iso')
+JUNK_EXT = ('.url', '.html', '.htm', '.txt', '.torrent', '.mht', '.chm', '.apk', '.exe', '.lnk')
+IMG_EXT = ('.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp')
+
+def is_junk_file(fn, sz):
+    low = fn.lower()
+    if any(low.endswith(ext) for ext in JUNK_EXT):
+        return True
+    if any(low.endswith(ext) for ext in IMG_EXT) and sz < 10 * 1048576:
+        return True
+    if any(low.endswith(ext) for ext in VIDEO_EXT) and sz < 50 * 1048576:
+        return True
+    return False
+
+def clean_dir_ads(dirpath):
+    removed = 0
+    has_main = False
+    all_files = []
+    for dp, _, fns in os.walk(dirpath):
+        for fn in fns:
+            fp = os.path.join(dp, fn)
+            try:
+                sz = os.path.getsize(fp)
+            except OSError:
+                continue
+            all_files.append((fp, fn, sz))
+            if sz >= 200 * 1048576:
+                has_main = True
+    if not has_main:
+        return 0
+    for fp, fn, sz in all_files:
+        if is_junk_file(fn, sz):
+            try:
+                os.remove(fp)
+                removed += 1
+            except OSError:
+                pass
+    return removed
 
 for name in sorted(os.listdir(root)):
     if name in ('已完成', '.', '..') or name.startswith('.'):
@@ -254,27 +303,61 @@ for name in sorted(os.listdir(root)):
     try:
         if os.path.isdir(p):
             has_xltd = False
+            has_torrent = False
+            max_file_size = 0
             latest = os.stat(p).st_mtime
             file_cnt = 0
             for dp, _, fns in os.walk(p):
                 for fn in fns:
                     fp = os.path.join(dp, fn)
+                    low = fn.lower()
                     try:
                         st = os.stat(fp)
                         if st.st_mtime > latest:
                             latest = st.st_mtime
+                        fsz = st.st_size
                     except OSError:
-                        pass
-                    if fn.endswith('.xltd') or fn.endswith('.xltd.cfg'):
+                        fsz = 0
+                    if low.endswith('.xltd') or low.endswith('.xltd.cfg'):
                         has_xltd = True
                         xltd_count += 1
+                    elif low.endswith('.torrent'):
+                        has_torrent = True
                     else:
                         file_cnt += 1
+                        if fsz > max_file_size:
+                            max_file_size = fsz
+            # 防止把只下到几十 MB 广告的 BT 空壳误归档为已完成
+            if has_torrent and max_file_size < 100 * 1048576:
+                continue
             if (not has_xltd) and file_cnt > 0 and (now - latest > 90):
+                cleaned_ads += clean_dir_ads(p)
                 dst = os.path.join(done_dir, name)
                 if not os.path.exists(dst):
                     os.rename(p, dst)
                     moved.append(name)
+                elif os.path.isdir(dst):
+                    # 同名目录已存在（例如补下 part2）：将新文件合并移入并清理空源目录
+                    merged_any = False
+                    for fn in os.listdir(p):
+                        sp = os.path.join(p, fn)
+                        tp = os.path.join(dst, fn)
+                        if os.path.isfile(sp):
+                            if is_junk_file(fn, os.path.getsize(sp)) or os.path.exists(tp):
+                                try:
+                                    os.remove(sp)
+                                except OSError:
+                                    pass
+                            else:
+                                os.rename(sp, tp)
+                                merged_any = True
+                    try:
+                        if not os.listdir(p):
+                            os.rmdir(p)
+                    except OSError:
+                        pass
+                    if merged_any:
+                        moved.append(name + '(合并)')
         else:
             low = name.lower()
             if low.endswith('.xltd') or low.endswith('.xltd.cfg'):
@@ -282,7 +365,7 @@ for name in sorted(os.listdir(root)):
                 continue
             if any(low.endswith(ext) for ext in SKIP_EXT):
                 continue
-            if os.path.exists(p + '.xltd') or os.path.exists(p + '.bt.xltd'):
+            if os.path.exists(p + '.xltd') or os.path.exists(p + '.bt.xltd') or os.path.exists(p + '.emule.xltd'):
                 continue
             st = os.stat(p)
             if st.st_size > 0 and (now - st.st_mtime > 90):
@@ -300,7 +383,7 @@ try:
 except OSError:
     pass
 
-print(json.dumps({'moved': moved, 'xltd_count': xltd_count, 'vm_rx_bytes': rx_bytes}, ensure_ascii=False))
+print(json.dumps({'moved': moved, 'cleaned_ads': cleaned_ads, 'xltd_count': xltd_count, 'vm_rx_bytes': rx_bytes}, ensure_ascii=False))
 """
     b = base64.b64encode(py.encode()).decode()
     r = run_ssh(PVE2, f"echo {b} | base64 -d | python3", timeout=25)
@@ -327,8 +410,10 @@ def idle_stop_watchdog():
             continue
 
         moved = info.get("moved") or []
+        cleaned_ads = int(info.get("cleaned_ads") or 0)
         if moved:
-            add_log(f"已自动移出 {len(moved)} 项至「已完成/」（防后台做种上传）")
+            ad_note = f"，顺手清理 {cleaned_ads} 个垃圾广告文件" if cleaned_ads else ""
+            add_log(f"已自动移出 {len(moved)} 项至「已完成/」（防后台做种上传{ad_note}）")
 
         cur_rx = info.get("vm_rx_bytes", 0)
         rx_kbps = 0.0
@@ -391,6 +476,15 @@ def push_links_to_xunlei(links, keep_visible=False):
         add_log(f"唤出迅雷并开始投递 {len(links)} 条链接...")
         set_xunlei_window("show")
 
+        # 1. 若上次有残留未关闭的新建弹窗，先按 Esc 关掉，防止旧任务累积成任务组
+        pts0 = probe_xunlei_pixels()
+        if is_modal_open(pts0):
+            add_log("检测到迅雷存在未关闭弹窗，先关闭清理...")
+            pve_vminput(["seq", "click 941 105", "wait 0.8"], timeout=20)
+            pts0 = probe_xunlei_pixels()
+            if is_modal_open(pts0):
+                pve_vminput(["seq", "key esc", "wait 0.8"], timeout=20)
+
         payload = "\r\n".join(links)
         b64 = base64.b64encode(payload.encode("utf-8")).decode()
 
@@ -406,45 +500,65 @@ def push_links_to_xunlei(links, keep_visible=False):
                 set_xunlei_window("hide")
             raise RuntimeError(f"写入剪贴板失败: {r.stderr or r.stdout}")
 
-        time.sleep(1.8)
-        pts = probe_xunlei_pixels()
-        auto_triggered = is_dark_btn(pts["big_dl_btn"]) or is_blue_btn(pts["big_dl_btn"])
+        # 2. 等待最多 4.5 秒检测迅雷剪贴板监视是否已弹出模态窗口（含「正在努力获取种子文件」阶段）
+        #    一旦检测到模态窗口已弹出，绝不再执行备用点击，彻底杜绝误戳文件列表第 1 行取消勾选！
+        modal_opened = False
+        for _ in range(3):
+            time.sleep(1.5)
+            pts = probe_xunlei_pixels()
+            if is_modal_open(pts) or is_dark_btn(pts["big_dl_btn"]) or is_blue_btn(pts["big_dl_btn"]):
+                modal_opened = True
+                break
 
-        if not auto_triggered:
-            add_log("打开迅雷新建任务窗口并粘贴链接...")
+        if not modal_opened:
+            add_log("未自动弹出新建窗口，手动打开新建任务并粘贴链接（安全顶部坐标）...")
+            # 注意：顶部链接输入框坐标为 (640, 180)，绝不能点击 y=355（该处是展开后的 BT 文件列表第 1 行！）
             pve_vminput([
                 "seq",
                 "click 836 33", "wait 0.7",
-                "click 800 88", "wait 0.7",
-                "click 640 355", "wait 0.3",
+                "click 800 88", "wait 0.8",
+                "click 640 180", "wait 0.3",
                 "key ctrl-a", "key ctrl-v", "wait 1.2",
             ], timeout=45)
 
             pts = probe_xunlei_pixels()
-            if not (is_dark_btn(pts["big_dl_btn"]) or is_blue_btn(pts["big_dl_btn"])):
-                pve_vminput(["seq", "click 865 478", "wait 1.0"], timeout=25)
+            if (not (is_dark_btn(pts["big_dl_btn"]) or is_blue_btn(pts["big_dl_btn"]))) and (
+                is_dark_btn(pts["small_dl_btn"]) or is_blue_btn(pts["small_dl_btn"])
+            ):
+                pve_vminput(["seq", "click 865 478", "wait 1.2"], timeout=25)
 
+        # 3. 耐心等待磁力解析完毕（最多 30 秒），仅点击底部「立即下载」(875, 703)
         clicked = False
-        for i in range(16):
+        for i in range(20):
             pts = probe_xunlei_pixels()
             if is_dark_btn(pts["big_dl_btn"]) or is_blue_btn(pts["big_dl_btn"]):
                 add_log(f"磁力解析完成（第 {i+1} 次检测），点击「立即下载」")
-                pve_vminput(["seq", "click 858 703", "wait 2.5"], timeout=25)
+                pve_vminput(["seq", "click 875 703", "wait 2.5"], timeout=25)
                 clicked = True
                 break
             time.sleep(1.5)
+
+        # 检查是否弹出「任务已存在」等二次确认框
+        dup_warn = False
+        if clicked:
+            pts_after = probe_xunlei_pixels()
+            if is_modal_open(pts_after):
+                dup_warn = True
+                add_log("提示：迅雷仍有弹窗未关闭（可能是重复任务提示），请按需展开画面确认")
 
         if not (keep_visible or was_shown):
             time.sleep(1.0)
             set_xunlei_window("hide")
             add_log("投递完成，已自动将迅雷最小化隐藏回空白桌面")
 
-        if clicked:
-            return {"ok": True, "count": len(links), "message": f"已自动提交 {len(links)} 条链接并开始下载（迅雷已自动隐藏回后台）！"}
+        if clicked and not dup_warn:
+            return {"ok": True, "count": len(links), "message": f"已安全提交 {len(links)} 条链接并开始下载（迅雷已自动隐藏回后台）！"}
+        if clicked and dup_warn:
+            return {"ok": True, "count": len(links), "message": f"已提交 {len(links)} 条链接，但检测到迅雷仍有弹窗（可能是重复任务），可展开桌面确认。"}
         return {
             "ok": False,
             "count": len(links),
-            "message": "链接已粘贴进迅雷，但 24 秒内未检测到「立即下载」亮起，可点击下方「展开查看迅雷画面」人工确认。",
+            "message": "链接已提交进迅雷，但 30 秒内未检测到「立即下载」亮起，可点击下方「展开迅雷实时桌面」人工确认。",
         }
 
 
