@@ -179,7 +179,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with config.CFG_LOCK:
                 cfg_copy = copy.deepcopy(config.CFG)
             events_asc = db.db_day_events_asc(day)
-            tl = rules.build_timeline_and_stats(day, events_asc, cfg_copy)
+            bounds = db.db_adjacent_boundary_events(day)
+            tl = rules.build_timeline_and_stats(day, events_asc, cfg_copy, boundaries=bounds)
             tl["ok"] = True
             tl["days"] = db.db_available_days()
             self._send_json(tl)
@@ -194,7 +195,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 with config.CFG_LOCK:
                     cfg_copy = copy.deepcopy(config.CFG)
                 events_asc = db.db_day_events_asc(day)
-                tl = rules.build_timeline_and_stats(day, events_asc, cfg_copy)
+                bounds = db.db_adjacent_boundary_events(day)
+                tl = rules.build_timeline_and_stats(day, events_asc, cfg_copy, boundaries=bounds)
                 preview_text = rules.build_rule_summary_text(day, tl["stats"], tl["segments"])
                 self._send_json(
                     {

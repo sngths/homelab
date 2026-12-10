@@ -27,6 +27,7 @@ var ACT_MAP = {
 var NOUL_LABELS = {
   toddler_present: '👶 宝宝在场',
   adult_present: '👵 大人看护',
+  toddler_sleeping: '💤 宝宝睡觉',
   toddler_alone: '⚠️ 宝宝独自',
   bed_edge_risk: '🛏️ 床沿风险',
   door_or_fridge_open: '🚪 冰箱/门敞开',
@@ -439,6 +440,7 @@ function renderSegList() {
     var lbl = item.brief_alone ? '短暂离框/独自' : fmtStateAct(item.state_label, item.main_activity);
     var extra = '';
     if (item.ongoing) extra += ' <span class="tag sleep">💤 正在睡眠中</span>';
+    if (item.stir_count > 0) extra += ' <span class="tag">翻身/安抚 ' + item.stir_count + ' 次</span>';
     if (item.max_safety >= 0.55) extra += ' <span class="tag alert">🚨 安全 ' + Math.round(item.max_safety * 100) + '%</span>';
     if (item.max_bed_edge >= 0.55) extra += ' <span class="tag alert">🛏️ 床沿 ' + Math.round(item.max_bed_edge * 100) + '%</span>';
     if (item.max_alone >= 0.55) extra += ' <span class="tag warn">' + (item.brief_alone ? '单帧离框 ' : '⚠️ 宝宝独自 ') + Math.round(item.max_alone * 100) + '%</span>';
@@ -497,7 +499,7 @@ function loadTimelineAndSummary() {
           var sg = b.segments[si];
           var leftPct = (sg.start_min / 1440.0 * 100.0).toFixed(2);
           var wPct = Math.max(0.55, ((sg.end_min - sg.start_min) / 1440.0 * 100.0)).toFixed(2);
-          var desc = fmtStateAct(sg.state_label, sg.main_activity);
+          var desc = fmtStateAct(sg.state_label, sg.main_activity) + (sg.stir_count ? ('（翻身/安抚' + sg.stir_count + '次）') : '');
           var tipPlain = b.room_label + ' · ' + sg.start_hm + '–' + sg.end_hm + '（' + fmtDur(sg.duration_min) + '，' + sg.event_count + '次识别）· ' + desc;
           var tipIdx = barTipMap.length;
           barTipMap.push('<span class="tl-swatch" style="background:' + sg.color + ';vertical-align:middle;margin-right:6px"></span><strong>' + esc(b.room_label) + '</strong> ' + esc(sg.start_hm + ' – ' + sg.end_hm) + '（' + esc(fmtDur(sg.duration_min)) + ' · ' + sg.event_count + '次）· ' + esc(desc));
@@ -580,10 +582,11 @@ function renderEventTags(ev) {
       var cls = '';
       if (k === 'safety_alert' && sem.is_safety_alert) cls = 'alert';
       else if (k === 'bed_edge_risk' && sem.is_bed_alert) cls = 'alert';
+      else if (k === 'toddler_sleeping' && pct >= 55) cls = 'sleep';
       else if (k === 'toddler_alone' && sem.is_true_alone) cls = 'warn';
       else if ((k === 'door_or_fridge_open' || k === 'fridge_or_door_open') && pct >= 60) cls = 'warn';
       else if ((k === 'toddler_present' || k === 'adult_present') && pct >= 50) cls = 'yes';
-      if (pct >= 25 || k === 'toddler_present' || k === 'adult_present' || cls === 'alert') {
+      if (pct >= 25 || k === 'toddler_present' || k === 'adult_present' || k === 'toddler_sleeping' || cls === 'alert') {
         out += '<span class="tag ' + cls + '">' + esc(NOUL_LABELS[k] || k) + ' ' + pct + '%</span>';
       }
     } else if (typeof v.choice === 'string' && v.choice) {
@@ -629,7 +632,8 @@ function renderEvents() {
     var ev = filtered[j];
     var sem2 = ev.semantic || {};
     var hl = sem2.state === 'alert' ? ' hl-alert' : (sem2.state === 'alone' ? ' hl-alone' : '');
-    var trig = ev.trigger_type === 'manual' ? '手动抓拍' : ('画面变动 ' + ev.diff_pct + '%');
+    var trig = ev.trigger_type === 'manual' ? '手动抓拍'
+      : (ev.trigger_type === 'idle_sleep_check' ? '静止入睡确认' : ('画面变动 ' + ev.diff_pct + '%'));
     var snapBtn = ev.has_snap ? ('<button class="btn sm" onclick="toggleSnap(\'ev_' + ev.id + '\',' + ev.id + ',this)">查看抓拍</button>') : '';
     html += '<div class="ev' + hl + '">'
       + '<div class="ev-head">'

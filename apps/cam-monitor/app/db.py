@@ -230,6 +230,45 @@ def db_day_events_asc(day):
     return [_row_to_event(r) for r in rows]
 
 
+def db_adjacent_boundary_events(day):
+    """获取跨午夜衔接所需的边界事件：前一天最后一条（21:00后）与次日第一条（03:00前），按 stream 分组。"""
+    try:
+        day_start = int(time.mktime(time.strptime(day + " 00:00:00", "%Y-%m-%d %H:%M:%S")))
+    except Exception:
+        return {"prev": {}, "next": {}}
+    day_end = day_start + 86400
+    prev_min = day_start - 3 * 3600
+    next_max = day_end + 3 * 3600
+
+    with DB_LOCK:
+        conn = _connect()
+        prev_rows = conn.execute(
+            "SELECT id, ts, day, stream, trigger_type, diff_pct, latency_ms, total_tokens, "
+            "image_tokens, answers_json, snap_file, error "
+            "FROM events WHERE ts>=? AND ts<? AND error='' ORDER BY ts DESC, id DESC",
+            (prev_min, day_start),
+        ).fetchall()
+        next_rows = conn.execute(
+            "SELECT id, ts, day, stream, trigger_type, diff_pct, latency_ms, total_tokens, "
+            "image_tokens, answers_json, snap_file, error "
+            "FROM events WHERE ts>=? AND ts<? AND error='' ORDER BY ts ASC, id ASC",
+            (day_end, next_max),
+        ).fetchall()
+        conn.close()
+
+    prev_map = {}
+    for r in prev_rows:
+        ev = _row_to_event(r)
+        if ev["stream"] not in prev_map:
+            prev_map[ev["stream"]] = ev
+    next_map = {}
+    for r in next_rows:
+        ev = _row_to_event(r)
+        if ev["stream"] not in next_map:
+            next_map[ev["stream"]] = ev
+    return {"prev": prev_map, "next": next_map, "day_start": day_start, "day_end": day_end}
+
+
 def db_get_snap_file(eid):
     with DB_LOCK:
         conn = _connect()

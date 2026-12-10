@@ -76,7 +76,17 @@ def run_analysis(stream_name, first_frame_jpg, trigger_type, diff_pct):
                     notified=notified,
                 )
 
-            config.set_cam_rt(stream_name, last_error="")
+            # 更新该房间的语义状态（供主卧静止入睡确认心跳判断使用）
+            now_done = time.time()
+            sem = rules.classify_event({"answers": answers})
+            rt_upd = {
+                "last_error": "",
+                "last_state": sem["state"],
+                "last_event_ts": now_done,
+            }
+            if sem["toddler"] >= 0.50 or sem["state"] == "sleeping":
+                rt_upd["last_toddler_ts"] = now_done
+            config.set_cam_rt(stream_name, **rt_upd)
             return {
                 "ok": True,
                 "id": eid,
@@ -99,7 +109,8 @@ def generate_daily_summary(day=None, use_ai=None):
     with config.CFG_LOCK:
         cfg_snap = copy.deepcopy(config.CFG)
     events = db.db_day_events_asc(day)
-    tl = rules.build_timeline_and_stats(day, events, cfg_snap)
+    bounds = db.db_adjacent_boundary_events(day)
+    tl = rules.build_timeline_and_stats(day, events, cfg_snap, boundaries=bounds)
     stats = tl["stats"]
     segments = tl["segments"]
 
@@ -137,10 +148,19 @@ def generate_daily_summary(day=None, use_ai=None):
     return db.db_save_summary(day, mode, stats, summary_text, tokens_used)
 
 
+def _toddler_seen_newer_elsewhere(my_stream, my_toddler_ts):
+    with config.RT_LOCK:
+        for s, st in config.RUNTIME["cams"].items():
+            if s != my_stream and float(st.get("last_toddler_ts") or 0.0) > my_toddler_ts:
+                return True
+    return False
+
+
 def camera_worker(stream):
     prev_gray = None
     last_trigger_ts = 0.0
     fail_streak = 0
+    idle_checked_for_ts = 0.0
     while True:
         with config.CFG_LOCK:
             global_enabled = bool(config.CFG.get("enabled", True))
@@ -149,6 +169,7 @@ def camera_worker(stream):
                 room_cfg = config.make_room_default(stream)
                 config.CFG.setdefault("rooms", {})[stream] = room_cfg
             room_enabled = bool(room_cfg.get("enabled", True))
+            room_preset = room_cfg.get("preset", "general")
             poll_sec = max(1.0, min(60.0, float(room_cfg.get("poll_sec", 3.0))))
             motion_pct = max(0.2, min(80.0, float(room_cfg.get("motion_pct", 2.5))))
             cooldown_sec = max(5, min(3600, int(room_cfg.get("cooldown_sec", 20))))
@@ -181,6 +202,23 @@ def camera_worker(stream):
             if diff_pct >= motion_pct and (now - last_trigger_ts >= cooldown_sec):
                 last_trigger_ts = now
                 run_analysis(stream, jpg, "motion", diff_pct)
+            elif room_preset == "bedroom":
+                # 主卧静止入睡确认心跳：记录到宝宝在场后，连续 6 分钟无移动且未标记为睡眠、且客厅未见宝宝时，补拍 1 次确认入睡
+                last_ev_ts = float(cur_rt.get("last_event_ts") or 0.0)
+                last_tod_ts = float(cur_rt.get("last_toddler_ts") or 0.0)
+                last_state = cur_rt.get("last_state") or ""
+                if (
+                    last_ev_ts > 0
+                    and last_tod_ts > 0
+                    and last_state != "sleeping"
+                    and idle_checked_for_ts != last_ev_ts
+                    and 360 <= (now - last_ev_ts) <= 1800
+                    and (now - last_tod_ts) <= 1800
+                    and not _toddler_seen_newer_elsewhere(stream, last_tod_ts)
+                ):
+                    idle_checked_for_ts = last_ev_ts
+                    last_trigger_ts = now
+                    run_analysis(stream, jpg, "idle_sleep_check", 0.0)
         except Exception as e:
             fail_streak += 1
             # 连续失败 2 次才在界面显红报错，过滤小米 MISS 偶发单次重连抖动

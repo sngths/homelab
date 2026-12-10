@@ -71,6 +71,10 @@ BEDROOM_QUESTIONS = {
         "type": "noul",
         "instructions": "Is the toddler awake and visible in the master bedroom with NO adult anywhere in the frame? Answer no if an adult is also visible in the room, or if the toddler is calmly sleeping.",
     },
+    "toddler_sleeping": {
+        "type": "noul",
+        "instructions": "Is the toddler lying down sleeping or dozing calmly on the bed (including under a blanket or in infrared night vision)? Answer YES even if an adult is lying next to, holding, or gently patting the sleeping toddler.",
+    },
     "bedroom_activity": {
         "type": "choice",
         "instructions": "What best describes the main activity in this master bedroom video clip (works in daylight or infrared night vision)?",

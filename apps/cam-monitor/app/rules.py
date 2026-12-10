@@ -73,6 +73,17 @@ def top_activity(answers):
     return "", 0.0
 
 
+def sleep_choice_prob(answers):
+    item = (answers or {}).get("bedroom_activity")
+    if isinstance(item, dict):
+        probs = item.get("probabilities")
+        if isinstance(probs, dict) and isinstance(probs.get("toddler_sleeping"), (int, float)):
+            return float(probs["toddler_sleeping"])
+        if item.get("choice") == "toddler_sleeping" and isinstance(item.get("confidence"), (int, float)):
+            return float(item["confidence"])
+    return 0.0
+
+
 def door_open_score(answers):
     return max(noul_score(answers, "door_or_fridge_open"), noul_score(answers, "fridge_or_door_open"))
 
@@ -84,6 +95,8 @@ def classify_event(ev):
     alone = noul_score(ans, "toddler_alone")
     toddler = noul_score(ans, "toddler_present")
     adult = noul_score(ans, "adult_present")
+    sleep_noul = noul_score(ans, "toddler_sleeping")
+    sleep_ch = sleep_choice_prob(ans)
     door_open = door_open_score(ans)
     act_key, act_prob = top_activity(ans)
 
@@ -97,14 +110,22 @@ def classify_event(ev):
     is_true_alone = toddler_here and adult_absent and (
         alone >= 0.55 or (act_key in ("toddler_playing_alone", "toddler_near_edge") and act_prob >= 0.50)
     )
+    # 睡眠判定：优先采信独立 toddler_sleeping (noul)，兼容旧版陪睡时 choice 概率被 adult_soothing 分摊的情况
+    sleep_prob = max(sleep_noul, sleep_ch)
+    is_sleeping = (toddler >= 0.45) and (
+        (sleep_noul >= 0.55)
+        or (act_key == "toddler_sleeping" and act_prob >= 0.45)
+        or (sleep_ch >= 0.35 and act_key in ("adult_soothing", "adult_tidying") and toddler >= 0.55)
+    )
 
     act_label = ACTIVITY_LABELS.get(act_key, act_key or "")
 
     if is_safety_alert or is_bed_alert:
         state = "alert"
-    elif act_key == "toddler_sleeping" and act_prob >= 0.45:
-        # 宝宝在主卧安静睡觉时，即使没有大人同框也归为“宝宝睡觉”
+    elif is_sleeping:
+        # 宝宝在主卧安静睡觉时，即使有大人陪睡或无大人同框均归为“宝宝睡觉”
         state = "sleeping"
+        act_label = "宝宝安静睡觉"
     elif is_true_alone:
         state = "alone"
     elif (toddler_here and adult_here) or (
@@ -132,6 +153,7 @@ def classify_event(ev):
         "activity_key": act_key,
         "activity_label": act_label or STATE_META[state]["label"],
         "activity_prob": round(act_prob, 3),
+        "sleep_prob": round(sleep_prob, 3),
         "safety": round(safety, 3),
         "bed_edge": round(bed_edge, 3),
         "alone": round(alone, 3) if is_true_alone else 0.0,
@@ -142,6 +164,7 @@ def classify_event(ev):
         "is_safety_alert": is_safety_alert,
         "is_bed_alert": is_bed_alert,
         "is_true_alone": is_true_alone,
+        "is_sleeping": is_sleeping,
     }
 
 
@@ -154,7 +177,105 @@ def _minute_of_day(ts):
     return lt.tm_hour * 60 + lt.tm_min + lt.tm_sec / 60.0
 
 
-def build_timeline_and_stats(day, events_asc, cfg):
+def _merge_two_segs(base, nxt, add_stir=False):
+    base["end_ts"] = max(base["end_ts"], nxt["end_ts"])
+    base["event_count"] += nxt["event_count"]
+    base["event_ids"].extend(nxt["event_ids"])
+    base["max_safety"] = max(base["max_safety"], nxt["max_safety"])
+    base["max_bed_edge"] = max(base["max_bed_edge"], nxt["max_bed_edge"])
+    base["max_alone"] = max(base["max_alone"], nxt["max_alone"])
+    base["max_sleep_prob"] = max(base.get("max_sleep_prob", 0.0), nxt.get("max_sleep_prob", 0.0))
+    if add_stir:
+        base["stir_count"] = base.get("stir_count", 0) + 1
+    else:
+        base["stir_count"] = base.get("stir_count", 0) + nxt.get("stir_count", 0)
+    if not base.get("sample_event_id") and nxt.get("sample_event_id"):
+        base["sample_event_id"] = nxt["sample_event_id"]
+
+
+def _smooth_sleep_segments(room_segs):
+    """对主卧睡眠时段进行抗抖与翻身桥接：
+    1) 过滤夹在两段清醒活动之间、仅1帧且低置信度(<0.70)的孤立误判睡眠；
+    2) 合并睡眠期间夹杂的 <=12 分钟短暂翻身/大人轻拍盖被，还原完整连续睡眠。
+    """
+    if len(room_segs) < 2:
+        return room_segs
+
+    # Pass 1: 去除白天清醒期单帧低置信睡眠抖动
+    cleaned = []
+    for idx, seg in enumerate(room_segs):
+        if (
+            seg["state"] == "sleeping"
+            and seg["event_count"] == 1
+            and (seg["end_ts"] - seg["start_ts"]) < 60
+            and seg.get("max_sleep_prob", 0.0) < 0.70
+            and idx > 0
+            and idx + 1 < len(room_segs)
+            and room_segs[idx - 1]["state"] != "sleeping"
+            and room_segs[idx + 1]["state"] != "sleeping"
+            and (seg["start_ts"] - room_segs[idx - 1]["end_ts"]) <= 300
+            and (room_segs[idx + 1]["start_ts"] - seg["end_ts"]) <= 300
+        ):
+            # 并入前一段清醒状态
+            prev = cleaned[-1]
+            _merge_two_segs(prev, seg, add_stir=False)
+            continue
+        cleaned.append(seg)
+
+    # Pass 2: 桥接睡眠中间 <=12 分钟的短暂翻身/大人安抚/盖被（不含 alert/empty）
+    merged = []
+    i = 0
+    while i < len(cleaned):
+        cur = cleaned[i]
+        if cur["state"] != "sleeping":
+            merged.append(cur)
+            i += 1
+            continue
+
+        # 不断向后尝试吸收连续的睡眠或中间 <=12 分钟的翻身安抚
+        j = i + 1
+        while j < len(cleaned):
+            # 找到下一个 sleeping 段
+            k = j
+            bridge_ok = True
+            while k < len(cleaned) and cleaned[k]["state"] != "sleeping":
+                if cleaned[k]["state"] in ("alert", "empty"):
+                    bridge_ok = False
+                    break
+                # 如果中途出现长达 >12 分钟的清醒段，不再桥接
+                if (cleaned[k]["end_ts"] - cur["end_ts"]) > 720:
+                    bridge_ok = False
+                    break
+                k += 1
+
+            if not bridge_ok or k >= len(cleaned):
+                break
+
+            next_sleep = cleaned[k]
+            gap_to_next_sleep = next_sleep["start_ts"] - cur["end_ts"]
+            # 两段睡眠之间没有其它状态时允许 2.5 小时静默合并；中间有翻身/拍哄时允许 <=12 分钟桥接
+            if k == j:
+                if gap_to_next_sleep <= 9000:
+                    _merge_two_segs(cur, next_sleep, add_stir=False)
+                    j = k + 1
+                    continue
+                break
+            else:
+                if gap_to_next_sleep <= 720:
+                    for m in range(j, k):
+                        _merge_two_segs(cur, cleaned[m], add_stir=True)
+                    _merge_two_segs(cur, next_sleep, add_stir=False)
+                    j = k + 1
+                    continue
+                break
+
+        merged.append(cur)
+        i = j
+
+    return merged
+
+
+def build_timeline_and_stats(day, events_asc, cfg, boundaries=None):
     """将一天的事件按房间合并为连续时间段，并生成 24h 时间轴与统计 KPI。"""
     by_room = {}
     rooms_cfg = cfg.get("rooms") or {}
@@ -166,7 +287,7 @@ def build_timeline_and_stats(day, events_asc, cfg):
     all_segments = []
     bars = []
 
-    feeding_count = 0
+    feeding_ts_list = []
     door_open_count = 0
     alert_count = 0
     first_active_ts = None
@@ -179,11 +300,34 @@ def build_timeline_and_stats(day, events_asc, cfg):
                 first_active_ts = ev["ts"]
             last_active_ts = ev["ts"]
         if info["activity_key"] == "eating_feeding" and info["activity_prob"] >= 0.45:
-            feeding_count += 1
-        if info["door_open"] >= 0.55:
+            feeding_ts_list.append(int(ev["ts"]))
+        if info["door_open"] >= 0.60:
             door_open_count += 1
         if info["state"] == "alert":
             alert_count += 1
+
+    # 按 30 分钟内连续合并统计「餐次」（不再按 20 秒帧数重复计数）
+    feeding_count = 0
+    last_feed_ts = -999999
+    for fts in feeding_ts_list:
+        if fts - last_feed_ts > 1800:
+            feeding_count += 1
+        last_feed_ts = fts
+
+    prev_bounds = (boundaries or {}).get("prev") or {}
+    next_bounds = (boundaries or {}).get("next") or {}
+    day_start_ts = (boundaries or {}).get("day_start")
+    day_end_ts = (boundaries or {}).get("day_end")
+    if not day_start_ts:
+        try:
+            day_start_ts = int(time.mktime(time.strptime(day + " 00:00:00", "%Y-%m-%d %H:%M:%S")))
+            day_end_ts = day_start_ts + 86400
+        except Exception:
+            day_start_ts = 0
+            day_end_ts = 0
+
+    now_ts = int(time.time())
+    is_today = day == time.strftime("%Y-%m-%d", time.localtime(now_ts))
 
     for stream, evs in by_room.items():
         room_label = config.get_room_label(stream, cfg)
@@ -193,8 +337,8 @@ def build_timeline_and_stats(day, events_asc, cfg):
             info = classify_event(ev)
             state = info["state"]
             ts = int(ev["ts"])
-            # 睡眠在静止画面下不会频繁触发移动，允许更长的静默合并间隔（90分钟）；其他状态 10 分钟内合并
-            max_gap = 5400 if state == "sleeping" else 600
+            # 睡眠在静止画面下不会频繁触发移动，允许更长的静默合并间隔（2.5 小时）；其他状态 10 分钟内合并
+            max_gap = 9000 if state == "sleeping" else 600
 
             can_merge = (
                 cur is not None
@@ -208,6 +352,7 @@ def build_timeline_and_stats(day, events_asc, cfg):
                 cur["max_safety"] = max(cur["max_safety"], info["safety"] if info["is_safety_alert"] else 0.0)
                 cur["max_bed_edge"] = max(cur["max_bed_edge"], info["bed_edge"] if info["is_bed_alert"] else 0.0)
                 cur["max_alone"] = max(cur["max_alone"], info["alone"])
+                cur["max_sleep_prob"] = max(cur["max_sleep_prob"], info["sleep_prob"])
                 cur["activities"][info["activity_label"]] = cur["activities"].get(info["activity_label"], 0) + 1
                 if ev.get("has_snap") and (info["safety"] >= cur["sample_risk"] or not cur["sample_event_id"]):
                     cur["sample_event_id"] = ev["id"]
@@ -228,6 +373,8 @@ def build_timeline_and_stats(day, events_asc, cfg):
                     "max_safety": info["safety"] if info["is_safety_alert"] else 0.0,
                     "max_bed_edge": info["bed_edge"] if info["is_bed_alert"] else 0.0,
                     "max_alone": info["alone"],
+                    "max_sleep_prob": info["sleep_prob"],
+                    "stir_count": 0,
                     "activities": {info["activity_label"]: 1},
                     "sample_event_id": ev["id"] if ev.get("has_snap") else 0,
                     "sample_risk": max(info["safety"], info["bed_edge"], info["alone"]),
@@ -235,11 +382,26 @@ def build_timeline_and_stats(day, events_asc, cfg):
         if cur is not None:
             room_segs.append(cur)
 
+        # 对睡眠段执行抗抖清理与翻身桥接合并
+        room_segs = _smooth_sleep_segments(room_segs)
+
+        # 跨午夜睡眠衔接：如果前一天 21:00 后以睡眠结束，且今天首段睡眠在 03:00 前开始，从 00:00 衔接起算
+        if room_segs and day_start_ts and stream in prev_bounds:
+            prev_info = classify_event(prev_bounds[stream])
+            if prev_info["state"] == "sleeping" and room_segs[0]["state"] == "sleeping":
+                if 0 < (room_segs[0]["start_ts"] - day_start_ts) <= 3 * 3600:
+                    room_segs[0]["start_ts"] = day_start_ts
+
+        # 如果非今日且最后一段睡眠在 21:00 后、且次日 03:00 前首条仍为睡眠，延伸至 23:59
+        if room_segs and (not is_today) and day_end_ts and stream in next_bounds:
+            next_info = classify_event(next_bounds[stream])
+            last_seg = room_segs[-1]
+            if last_seg["state"] == "sleeping" and next_info["state"] == "sleeping":
+                if 0 < (day_end_ts - last_seg["end_ts"]) <= 3 * 3600:
+                    last_seg["end_ts"] = day_end_ts - 60
+
         # 补充每个时间段的可视跨度与主活动文案
         bar_items = []
-        now_ts = int(time.time())
-        is_today = (day == time.strftime("%Y-%m-%d", time.localtime(now_ts)))
-
         for idx, seg in enumerate(room_segs):
             seg["ongoing"] = False
             raw_dur_sec = seg["end_ts"] - seg["start_ts"]
@@ -264,7 +426,7 @@ def build_timeline_and_stats(day, events_asc, cfg):
             seg["end_hm"] = "进行中" if seg["ongoing"] else _fmt_hm(seg["end_ts"])
             seg["brief_alone"] = bool(seg["state"] == "alone" and seg["event_count"] == 1 and raw_dur_sec < 45)
             top_act = sorted(seg["activities"].items(), key=lambda kv: kv[1], reverse=True)[0][0]
-            seg["main_activity"] = top_act
+            seg["main_activity"] = "宝宝安静睡觉" if seg["state"] == "sleeping" else top_act
             del seg["activities"]
             del seg["sample_risk"]
 
@@ -285,6 +447,7 @@ def build_timeline_and_stats(day, events_asc, cfg):
                     "end_hm": seg["end_hm"],
                     "duration_min": seg["duration_min"],
                     "event_count": seg["event_count"],
+                    "stir_count": seg.get("stir_count", 0),
                     "ongoing": seg["ongoing"],
                 }
             )

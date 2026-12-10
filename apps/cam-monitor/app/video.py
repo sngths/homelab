@@ -42,13 +42,24 @@ def jpeg_to_gray_small(jpg_bytes):
 
 
 def calc_diff_pct(prev_bytes, cur_bytes, pixel_thresh=22):
+    """计算两帧灰度缩略图的局部变动百分比（自动去除全局亮度/曝光/红外切换偏移）。"""
     if not prev_bytes or not cur_bytes or len(prev_bytes) != len(cur_bytes):
         return 0.0
+    n = len(cur_bytes)
+    mean_prev = sum(prev_bytes) / float(n)
+    mean_cur = sum(cur_bytes) / float(n)
+    global_shift = mean_cur - mean_prev
+
     changed = 0
     for a, b in zip(prev_bytes, cur_bytes):
-        if abs(a - b) > pixel_thresh:
+        if abs((b - a) - global_shift) > pixel_thresh:
             changed += 1
-    return (changed * 100.0) / len(cur_bytes)
+    pct = (changed * 100.0) / n
+
+    # 暗光自动曝光或红外夜视切换常伴随整帧均值剧变且大面积对比度重构，直接过滤掉避免误触发
+    if abs(global_shift) >= 14.0 and pct >= 40.0:
+        return 0.0
+    return pct
 
 
 def frames_to_mp4(frames_jpg):
