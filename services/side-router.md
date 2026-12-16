@@ -25,18 +25,21 @@
 - 版本 v1.19.34（`mihomo-linux-amd64-compatible`），装在 `/usr/local/bin/mihomo`。下载文件的 sha256 和 GitHub 发布页一致（`2763f5b4…`）。
 - systemd 服务 `mihomo.service`，开机自启，配置目录 `/etc/mihomo`（`config.yaml` 权限 600，里面有节点密钥）。
 - GeoIP 数据库 `/etc/mihomo/geoip.metadb`（MetaCubeX meta-rules-dat 的 `geoip-lite.metadb`），关掉了自动更新（`geo-auto-update: false`），因为容器直连 GitHub 不通。
-- 节点：路由器 PassWall 里 mojie 订阅的「日本-优化」1/2/3 三个 vmess + ws 节点，放进 `url-test` 组 `PROXY`，每 1 分钟测速，自动选最快的（2026-12-06 从 5 分钟改成 1 分钟）。**节点是手抄的，机场订阅更新后不会自动同步**，节点失效时要从路由器重新取。
+- 节点分两层（2026-12-16 起），总出口组 `PROXY` 是 `fallback` 类型：平时走「新机场」，新机场节点全挂了才自动切到「旧机场」。
+  - **新机场**（YToo，包月、速度快，200G/月，2027-01-15 到期）：AnyTLS 节点，放在 `/etc/mihomo/providers/ytoo.yaml`（权限 600），作为 `file` 类型的 proxy-provider `ytoo` 引入，`url-test` 组「新机场」每 5 分钟测速选最快的。只放了日本（13 个）和美国（17 个）节点，其他地区（香港等）会不会碰到 Meta 的地区限制没验证过，先不用。节点是从「开发终端」会话导出给手机小火箭的配置文件 `~/share/YToo-shadowrocket.conf`（devbox-01）转换来的，**不会自动更新**；机场换节点时，要重新拿一份小火箭配置或订阅转换后替换这个文件，再重启 mihomo。
+  - **旧机场**（路由器 PassWall 里的 mojie 订阅，不限时但慢）：「日本-优化」1/2/3 三个 vmess + ws 节点，写在 `config.yaml` 的 `proxies` 里，`url-test` 组「旧机场」每 1 分钟测速。也是手抄的，机场订阅更新后不会自动同步，失效时要从路由器重新取。
+  - 不把新旧节点混在一个测速组里：自动测速只比延迟、不比下载速度，旧节点延迟有时更低，混在一起会被选中，速度反而慢。
 - 规则：私有网段直连 → `.cn` 域名直连 → `GEOIP,CN` 直连 → 其余走 `PROXY`。
 - TUN：`stack: mixed`、`auto-route`、`dns-hijack: any:53`，TCP 和 UDP 都接管。
 - **流量嗅探（sniffer，2026-12-06 加）**：TLS/QUIC 443、8443 和 HTTP 80、8080-8880，`parse-pure-ip: true`、`override-destination: true`。头显连的是被污染的 IP（它的 DNS 没走旁路由，可能走了主路由器的 IPv6 DNS），嗅探出 SNI 里的域名后，改用域名翻墙。**没有这一项，头显的连接全部失败。**
-- 管理接口 `external-controller: 127.0.0.1:9090`，只能在容器里访问。查头显的连接：`pct exec 210 -- python3 /root/mh.py`（会列出节点延迟和 192.168.1.62 的连接）。
+- 管理接口 `external-controller: 127.0.0.1:9090`，只能在容器里访问。查状态：`pct exec 210 -- python3 /root/mh.py`（会列出各组当前节点、新机场可用节点数和最快的 5 个、旧机场节点延迟、192.168.1.62 的连接）。
 - DNS：监听 `0.0.0.0:53`，fake-ip（`198.18.0.1/16`），`ipv6: false`（不返回 AAAA，免得设备走 IPv6 绕过旁路由），上游 223.5.5.5、119.29.29.29。
 - 另外开了 `mixed-port: 7890`（`allow-lan`），局域网可以当 HTTP/SOCKS 代理用，测试也方便。
 
 改配置后：`pct exec 210 -- systemctl restart mihomo`，看日志 `pct exec 210 -- journalctl -u mihomo -n 50`。
 
 - 不重启改日志级别：`PATCH http://127.0.0.1:9090/configs`，body `{"log-level":"debug"}`；查完改回 `warning`。
-- 改配置前的备份：`/etc/mihomo/config.yaml.bak-20261206`（加 sniffer 之前的版本）。
+- 改配置前的备份：`/etc/mihomo/config.yaml.bak-20261206`（加 sniffer 之前的版本）、`/etc/mihomo/config.yaml.bak-20261216`（加新机场之前的版本，只有旧机场节点）；`/root/mh.py.bak-20261216` 是旧版状态脚本。退回旧机场：把 `config.yaml.bak-20261216` 复制回 `config.yaml`，重启 mihomo。
 - 容器里没有 curl，`mihomo` 不在 `pct exec` 的 PATH 里，要写全路径 `/usr/local/bin/mihomo`。
 
 ## 测试结果（2026-12-05）
@@ -45,6 +48,11 @@
 - 经 7890 代理：graph.oculus.com、www.meta.com、securecdn.oculus.com 都能连上，出口 `loc=JP`。
 - **当网关用**：在 pve2 上临时加了 `198.18.0.0/16` 和 `1.1.1.1/32` 经 `192.168.1.61` 的路由（测完已删），出口 `loc=JP`，graph.oculus.com 0.8 秒连上，下载约 7.8 MB/s（约 63 Mbps）。
 - UDP 没有单独测试。
+
+## 换新机场后的测试（2026-12-16）
+
+- 30 个新机场节点 27 个可用，最快的是日本节点，延迟约 104～119ms；旧机场 3 个节点当时只有「日本-优化2」通（166ms）。
+- 经 7890 代理：出口 `loc=JP`（新机场「日本 09」），graph.oculus.com 0.3 秒有响应；从 `proof.ovh.net` 下载 100MB 用了 7.7 秒，约 13.6 MB/s（约 109 Mbps）。12-05 用旧机场测的是约 7.8 MB/s（下载源不同，只能粗略比较）。
 
 ## Quest 2 系统更新（2026-12-06）
 
