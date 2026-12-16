@@ -25,8 +25,12 @@
 - 版本 v1.19.34（`mihomo-linux-amd64-compatible`），装在 `/usr/local/bin/mihomo`。下载文件的 sha256 和 GitHub 发布页一致（`2763f5b4…`）。
 - systemd 服务 `mihomo.service`，开机自启，配置目录 `/etc/mihomo`（`config.yaml` 权限 600，里面有节点密钥）。
 - GeoIP 数据库 `/etc/mihomo/geoip.metadb`（MetaCubeX meta-rules-dat 的 `geoip-lite.metadb`），关掉了自动更新（`geo-auto-update: false`），因为容器直连 GitHub 不通。
-- 节点分两层（2026-12-16 起），总出口组 `PROXY` 是 `fallback` 类型：平时走「新机场」，新机场节点全挂了才自动切到「旧机场」。
-  - **新机场**（YToo，包月、速度快，200G/月，2027-01-15 到期）：AnyTLS 节点，放在 `/etc/mihomo/providers/ytoo.yaml`（权限 600），作为 `file` 类型的 proxy-provider `ytoo` 引入，`url-test` 组「新机场」每 5 分钟测速选最快的。只放了日本（13 个）和美国（17 个）节点，其他地区（香港等）会不会碰到 Meta 的地区限制没验证过，先不用。节点是从「开发终端」会话导出给手机小火箭的配置文件 `~/share/YToo-shadowrocket.conf`（devbox-01）转换来的，**不会自动更新**；机场换节点时，要重新拿一份小火箭配置或订阅转换后替换这个文件，再重启 mihomo。
+- 总出口组 `PROXY` 是 `fallback` 类型（2026-12-16 起），按顺序用第一个能通的：
+  1. 「狮城日用」（`select` 组，只有「🇸🇬 日用 专线 狮城[0.2]」一个节点）：用户指定的首选。名字里的 `[0.2]` 应该是流量按 0.2 倍计算，省包月流量；
+  2. 「日用专线」（`url-test`，新机场名字带「日用」的日本、美国、狮城 3 个 0.2 倍节点，选最快的）；
+  3. 「新机场」（`url-test`，其余「高级 专线」节点，按 1 倍算流量）；
+  4. 「旧机场」（mojie，最后兜底）。
+  - **新机场**（YToo，包月、速度快，200G/月，2027-01-15 到期）：AnyTLS 节点，放在 `/etc/mihomo/providers/ytoo.yaml`（权限 600），作为 `file` 类型的 proxy-provider `ytoo` 引入，`url-test` 组「新机场」每 5 分钟测速选最快的。只放了日本（13 个）、美国（17 个）、狮城（9 个）节点，共 39 个。香港等其他地区（包括「日用 专线 香港[0.2]」）会不会碰到 Meta 的地区限制没验证过，先不用。节点是从「开发终端」会话导出给手机小火箭的配置文件 `~/share/YToo-shadowrocket.conf`（devbox-01）转换来的，**不会自动更新**；机场换节点时，要重新拿一份小火箭配置或订阅转换后替换这个文件，再重启 mihomo。
   - **旧机场**（路由器 PassWall 里的 mojie 订阅，不限时但慢）：「日本-优化」1/2/3 三个 vmess + ws 节点，写在 `config.yaml` 的 `proxies` 里，`url-test` 组「旧机场」每 1 分钟测速。也是手抄的，机场订阅更新后不会自动同步，失效时要从路由器重新取。
   - 不把新旧节点混在一个测速组里：自动测速只比延迟、不比下载速度，旧节点延迟有时更低，混在一起会被选中，速度反而慢。
 - 规则：私有网段直连 → `.cn` 域名直连 → `GEOIP,CN` 直连 → 其余走 `PROXY`。
@@ -39,7 +43,7 @@
 改配置后：`pct exec 210 -- systemctl restart mihomo`，看日志 `pct exec 210 -- journalctl -u mihomo -n 50`。
 
 - 不重启改日志级别：`PATCH http://127.0.0.1:9090/configs`，body `{"log-level":"debug"}`；查完改回 `warning`。
-- 改配置前的备份：`/etc/mihomo/config.yaml.bak-20261206`（加 sniffer 之前的版本）、`/etc/mihomo/config.yaml.bak-20261216`（加新机场之前的版本，只有旧机场节点）；`/root/mh.py.bak-20261216` 是旧版状态脚本。退回旧机场：把 `config.yaml.bak-20261216` 复制回 `config.yaml`，重启 mihomo。
+- 改配置前的备份：`/etc/mihomo/config.yaml.bak-20261206`（加 sniffer 之前的版本）、`/etc/mihomo/config.yaml.bak-20261216`（加新机场之前的版本，只有旧机场节点）、`config.yaml.bak-20261216b`（加日用专线之前）、`config.yaml.bak-20261216c`（加狮城日用之前）、`providers/ytoo.yaml.bak-20261216`（只有日本、美国节点的版本）；`/root/mh.py.bak-20261216` 是旧版状态脚本。退回旧机场：把 `config.yaml.bak-20261216` 复制回 `config.yaml`，重启 mihomo。
 - 容器里没有 curl，`mihomo` 不在 `pct exec` 的 PATH 里，要写全路径 `/usr/local/bin/mihomo`。
 
 ## 测试结果（2026-12-05）
@@ -53,6 +57,8 @@
 
 - 30 个新机场节点 27 个可用，最快的是日本节点，延迟约 104～119ms；旧机场 3 个节点当时只有「日本-优化2」通（166ms）。
 - 经 7890 代理：出口 `loc=JP`（新机场「日本 09」），graph.oculus.com 0.3 秒有响应；从 `proof.ovh.net` 下载 100MB 用了 7.7 秒，约 13.6 MB/s（约 109 Mbps）。12-05 用旧机场测的是约 7.8 MB/s（下载源不同，只能粗略比较）。
+- 改用「日本[0.2]」日用节点：出口 `loc=JP`，同一个文件 7.8～8.8 秒，约 11.9～13.4 MB/s。
+- 改成首选「狮城[0.2]」后：出口 `loc=SG`，延迟 99ms，graph.oculus.com 0.4 秒有响应，同一个文件 4.8～5.0 秒，**约 21 MB/s**。
 
 ## Quest 2 系统更新（2026-12-06）
 
