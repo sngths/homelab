@@ -1,0 +1,31 @@
+# 基于官方 go2rtc 源码打补丁编译，修复小米云 serviceToken 约 7 天过期返回 401 后不自动重刷的 Bug
+FROM golang:1.26-alpine AS builder
+
+ARG GO2RTC_REV=e220416
+ARG GITHUB_PROXY=http://192.168.1.1:1073
+ENV GOPROXY=https://goproxy.cn,direct
+
+WORKDIR /src
+
+RUN sed -i 's/dl-cdn.alpinelinux.org/mirrors.tuna.tsinghua.edu.cn/g' /etc/apk/repositories \
+    && apk add --no-cache patch curl \
+    && (curl -fsSL --retry 2 --max-time 60 ${GITHUB_PROXY:+-x "$GITHUB_PROXY"} \
+        "https://github.com/AlexxIT/go2rtc/archive/${GO2RTC_REV}.tar.gz" -o /tmp/go2rtc.tar.gz \
+        || curl -fsSL --retry 2 --max-time 60 \
+        "https://github.com/AlexxIT/go2rtc/archive/${GO2RTC_REV}.tar.gz" -o /tmp/go2rtc.tar.gz) \
+    && tar -xzf /tmp/go2rtc.tar.gz --strip-components=1 -C /src \
+    && rm -f /tmp/go2rtc.tar.gz \
+    && go mod download
+
+COPY go2rtc-patch/xiaomi-auto-refresh.patch /tmp/xiaomi-auto-refresh.patch
+COPY go2rtc-patch/xiaomi_refresh_test.go /src/internal/xiaomi/xiaomi_refresh_test.go
+
+# 应用 401 自动续期补丁并运行单元测试（测试不通过直接阻断构建）
+RUN patch -p1 < /tmp/xiaomi-auto-refresh.patch \
+    && rm -f /tmp/xiaomi-auto-refresh.patch \
+    && go test -v ./internal/xiaomi/... \
+    && CGO_ENABLED=0 go build -ldflags "-s -w" -trimpath -o /usr/local/bin/go2rtc .
+
+# 最终镜像完全沿用官方 alexxit/go2rtc（保留 tini / ffmpeg / 依赖），仅替换 go2rtc 二进制
+FROM alexxit/go2rtc:latest
+COPY --from=builder /usr/local/bin/go2rtc /usr/local/bin/go2rtc

@@ -8,7 +8,7 @@
 |---|---|---|
 | 网页访问入口 | **`http://192.168.1.50:8089`** | 仅内网访问，30 天表单 Cookie 登录（账号 `tianxing`，密码见 [../credentials.md](../credentials.md)），兼容桌面/iPhone/老款 iPad Safari |
 | Dokploy 项目 | `http://192.168.1.50:3000` → 项目 `home-care` → Compose `cam-monitor` | 关联本仓库 `git@github.com:sngths/homelab.git`（只读 Deploy Key `homelab-deploy-ro`），Compose 路径 `./apps/cam-monitor/docker-compose.yml`，环境变量存于 Dokploy 面板 |
-| `go2rtc`（容器） | `127.0.0.1:1984`（`network_mode: host`，**局域网不可直连**） | 宿主机直连小米摄像头 MISS UDP，API/RTSP/WebRTC 仅监听 `127.0.0.1`，彻底关闭无密码裸露端口 |
+| `go2rtc`（容器） | `127.0.0.1:1984`（`network_mode: host`，**局域网不可直连**） | 宿主机直连小米摄像头 MISS UDP，API/RTSP/WebRTC 仅监听 `127.0.0.1`，彻底关闭无密码裸露端口；通过 [`Dockerfile.go2rtc`](../apps/cam-monitor/Dockerfile.go2rtc) 与 [`go2rtc-patch/xiaomi-auto-refresh.patch`](../apps/cam-monitor/go2rtc-patch/xiaomi-auto-refresh.patch) 修复上游小米云 7 天 `serviceToken` 过期返回 `401` 后不自动续期的 Bug（含并发 CAS 防重登与 `passToken` 滚动回写） |
 | 持久化数据目录 | `192.168.1.50:/srv/cam-monitor/` | `go2rtc/go2rtc.yaml`（含小米会话与双流配置）、`data/{events.db,config.json,snaps/}`，随 VM 200 每日 03:00 自动增量备份至 PBS |
 | 软路由美区代理 | `192.168.1.1:1072` (SOCKS5) / `:1073` (HTTP) | PassWall 独立 Socks 实例（`美国LA-优化-GPT`，`vuEei4aQ`），专供 Google Gemini API |
 

@@ -1,0 +1,119 @@
+--- a/internal/xiaomi/xiaomi.go
++++ b/internal/xiaomi/xiaomi.go
+@@ -52,36 +52,100 @@
+ 
+ var log zerolog.Logger
+ 
++type cloudClient interface {
++	LoginWithToken(userID, passToken string) error
++	UserToken() (string, string)
++	Request(baseURL, apiURL, params string, headers map[string]string) ([]byte, error)
++}
++
++var newCloud = func() cloudClient {
++	return xiaomi.NewCloud(AppXiaomiHome)
++}
++
++var patchTokenConfig = func(userID, token string) error {
++	return app.PatchConfig([]string{"xiaomi", userID}, token)
++}
++
+ var tokens map[string]string
+-var clouds map[string]*xiaomi.Cloud
++var clouds map[string]cloudClient
+ var cloudsMu sync.Mutex
+ 
+-func getCloud(userID string) (*xiaomi.Cloud, error) {
++func getCloud(userID string) (cloudClient, error) {
+ 	cloudsMu.Lock()
+-	defer cloudsMu.Unlock()
+-
+ 	if cloud := clouds[userID]; cloud != nil {
++		cloudsMu.Unlock()
+ 		return cloud, nil
+ 	}
+ 
+-	cloud := xiaomi.NewCloud(AppXiaomiHome)
+-	if err := cloud.LoginWithToken(userID, tokens[userID]); err != nil {
++	token := tokens[userID]
++	cloud := newCloud()
++	if err := cloud.LoginWithToken(userID, token); err != nil {
++		cloudsMu.Unlock()
+ 		return nil, err
+ 	}
+ 	if clouds == nil {
+-		clouds = map[string]*xiaomi.Cloud{userID: cloud}
++		clouds = map[string]cloudClient{userID: cloud}
+ 	} else {
+ 		clouds[userID] = cloud
+ 	}
++
++	var updatedToken string
++	if _, newToken := cloud.UserToken(); newToken != "" && newToken != token {
++		if tokens == nil {
++			tokens = map[string]string{userID: newToken}
++		} else {
++			tokens[userID] = newToken
++		}
++		updatedToken = newToken
++	}
++	cloudsMu.Unlock()
++
++	if updatedToken != "" {
++		if err := patchTokenConfig(userID, updatedToken); err != nil {
++			log.Warn().Err(err).Str("user", userID).Msg("[xiaomi] failed to persist rotated passToken")
++		} else {
++			log.Info().Str("user", userID).Msg("[xiaomi] persisted rotated passToken")
++		}
++	}
++
+ 	return cloud, nil
+ }
+ 
++func invalidateCloud(userID string, old cloudClient) {
++	cloudsMu.Lock()
++	if clouds[userID] == old {
++		delete(clouds, userID)
++	}
++	cloudsMu.Unlock()
++}
++
++func isUnauthorizedErr(err error) bool {
++	return err != nil && strings.HasPrefix(err.Error(), "401")
++}
++
+ func cloudRequest(userID, region, apiURL, params string) ([]byte, error) {
++	baseURL := GetBaseURL(region)
+ 	cloud, err := getCloud(userID)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	return cloud.Request(GetBaseURL(region), apiURL, params, nil)
++	res, err := cloud.Request(baseURL, apiURL, params, nil)
++	if !isUnauthorizedErr(err) {
++		return res, err
++	}
++
++	log.Warn().Str("user", userID).Msg("[xiaomi] session expired (401), refreshing serviceToken")
++	invalidateCloud(userID, cloud)
++
++	cloud, err = getCloud(userID)
++	if err != nil {
++		return nil, err
++	}
++	res, err = cloud.Request(baseURL, apiURL, params, nil)
++	if err == nil {
++		log.Info().Str("user", userID).Msg("[xiaomi] session refreshed successfully")
++	}
++	return res, err
+ }
+ 
+ func cloudUserRequest(user *url.Userinfo, apiURL, params string) ([]byte, error) {
+@@ -333,6 +397,7 @@
+ 		} else {
+ 			tokens[userID] = token
+ 		}
++		delete(clouds, userID)
+ 		cloudsMu.Unlock()
+ 
+ 		err = app.PatchConfig([]string{"xiaomi", userID}, token)

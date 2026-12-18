@@ -1,6 +1,8 @@
 services:
   go2rtc:
-    image: alexxit/go2rtc:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.go2rtc
     restart: unless-stopped
     # 小米 MISS 协议需要宿主机同网段 UDP 直连；go2rtc.yaml 已配置 api/rtsp/webrtc 仅监听 127.0.0.1，局域网无法无密码访问
     network_mode: host
